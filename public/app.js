@@ -1429,7 +1429,7 @@ function showTab(tab){
   }
   // حفظ التاب فـ URL باش ملي ترجع - ترجع لنفس التاب
   history.pushState(null,'','?tab='+tab);
-  history.pushState(null,'','?tab='+tab);
+
 }
 
 
@@ -1441,4 +1441,4 @@ function openFrame(url){
 function closeFrame(){
   document.getElementById('gdna-frame').style.display = 'none';
   document.getElementById('gdna-iframe').src = '';
-}})();
+}
