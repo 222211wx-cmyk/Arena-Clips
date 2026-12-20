@@ -1432,7 +1432,7 @@ function showTab(tab){
   history.pushState(null,'','?tab='+tab);
 }
 
-function openFrame(url){
+
 
 function openFrame(url){
   document.getElementById('gdna-iframe').src = url;
@@ -1441,4 +1441,4 @@ function openFrame(url){
 function closeFrame(){
   document.getElementById('gdna-frame').style.display = 'none';
   document.getElementById('gdna-iframe').src = '';
-}
+}})();
