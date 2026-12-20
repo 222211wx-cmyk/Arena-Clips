@@ -1483,8 +1483,6 @@ function showTab(tab){
   history.pushState(null,'','?tab='+tab);
 }
 
-}
-
 
 
 function openFrame(url){
