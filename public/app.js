@@ -1313,14 +1313,8 @@
   // fixed tab title: always shown and active; already on /Arena-Clips it stays on the tab, otherwise it opens gdnaarena.app/Arena-Clips
   $('tab-clips').onclick = function () { if (/^\/arena-clips(\/|$)/i.test(location.pathname)) { /* already on the tab: stay */ } else location.href = SITE.replace(/\/?$/, '/') + 'Arena-Clips'; };
 
-// ARNE_ - تابات جداد - في arne-clips-separate فقط
-$('tab-services').onclick = function () { nav('/services'); };
-$('tab-store').onclick = function () { nav('/store'); };
-$('tab-calls').onclick = function () { nav('/calls'); };
-$('tab-profile').onclick = function () { nav('/profile'); };
-
-$('b-lang').onclick = languagePicker;
- document.querySelectorAll('.tab').forEach(function (t) {
+  $('b-lang').onclick = languagePicker;
+  document.querySelectorAll('.tab').forEach(function (t) {
     t.onclick = function () {
       var g = t.dataset.tab;
       if (g === 'home') return nav('/');

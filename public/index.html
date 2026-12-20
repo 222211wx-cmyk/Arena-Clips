@@ -74,22 +74,13 @@
   <!-- Fixed top bar on every page: [ < ] [ Home ] [ Arena Clips ] [ > ] [ X ], then the one search bar + Importer -->
   <header id="hdr" class="glass px-2 pb-2 pt-[calc(env(safe-area-inset-top)+6px)]">
     <div class="flex h-11 items-center gap-1">
-      <!-- ARNE_ - الشريط اللي لتحت - مصايب كامل - في arne-clips-separate فقط -->
-<div class="flex items-center gap-1">
-  <button id="b-prev" aria-label="Précédent" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 aria-disabled:opacity-30"><i data-lucide="chevron-left"></i></button>
-  <button id="b-home" aria-label="Accueil" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 aria-disabled:opacity-30"><i data-lucide="house"></i></button>
-
-  <button id="tab-clips" aria-label="Arena-Clips" aria-current="page" title="gdnaarena.app/Arena-Clips" class="flex min-w-0 flex-1 items-center justify-center whitespace-nowrap border-b-2 border-amber-400 pb-0.5 text-sm font-bold text-amber-400"><span data-notr>Arena-Clips</span></button>
-
-  <button id="tab-services" aria-label="ARNE Services" title="Arena-Clips / Services" class="flex min-w-0 flex-1 items-center justify-center whitespace-nowrap pb-0.5 text-sm font-bold text-white/70"><span data-notr>Services</span></button>
-  <button id="tab-store" aria-label="ARNE Store" title="Arena-Clips / Store" class="flex min-w-0 flex-1 items-center justify-center whitespace-nowrap pb-0.5 text-sm font-bold text-white/70"><span data-notr>Store</span></button>
-  <button id="tab-calls" aria-label="ARNE Calls & Messages" title="Arena-Clips / Calls" class="flex min-w-0 flex-1 items-center justify-center whitespace-nowrap pb-0.5 text-sm font-bold text-white/70"><span data-notr>Calls</span></button>
-  <button id="tab-profile" aria-label="ARNE Profile" title="Arena-Clips / Profile" class="flex min-w-0 flex-1 items-center justify-center whitespace-nowrap pb-0.5 text-sm font-bold text-white/70"><span data-notr>Profile</span></button>
-
-  <button id="b-lang" aria-label="Langue" title="Langue" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-400/90 text-black"><i data-lucide="languages"></i></button>
-  <button id="b-next" aria-label="Suivant" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 aria-disabled:opacity-30"><i data-lucide="chevron-right"></i></button>
-  <button id="b-x" aria-label="Fermer" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 aria-disabled:opacity-30"><i data-lucide="x"></i></button>
-</div>
+      <button id="b-prev" aria-label="Précédent" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 aria-disabled:opacity-30"><i data-lucide="chevron-left" class="h-4 w-4"></i></button>
+      <button id="b-home" aria-label="Accueil" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 aria-disabled:opacity-30"><i data-lucide="house" class="h-4 w-4"></i></button>
+      <button id="tab-clips" aria-label="Arena-Clips" aria-current="page" title="gdnaarena.app/Arena-Clips" class="flex min-w-0 flex-1 items-center justify-center whitespace-nowrap border-b-2 border-amber-400 pb-0.5 text-[13px] font-extrabold text-amber-400" data-notr>Arena-Clips</button>
+      <button id="b-lang" aria-label="Langue" title="Langue" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-400/90 text-black"><i data-lucide="languages" class="h-4 w-4"></i></button>
+      <button id="b-next" aria-label="Suivant" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 aria-disabled:opacity-30"><i data-lucide="chevron-right" class="h-4 w-4"></i></button>
+      <button id="b-x" aria-label="Fermer" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 aria-disabled:opacity-30"><i data-lucide="x" class="h-4 w-4"></i></button>
+    </div>
     <div class="mt-1 flex items-center justify-end gap-2">
       <form id="search-form" role="search" action="javascript:void(0)" class="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full bg-white/10 px-3">
         <i data-lucide="search" class="h-5 w-5 shrink-0"></i>
@@ -353,14 +344,6 @@
   </div>
 </div>
 
-<!-- BOTTOM NAV ORIGINAL -->
-<nav class="bottom-nav">
-  <span>Accueil</span>
-  <span>Recherche</span>
-  <span>Clips</span>
-  <span>Messages</span>
-  <span>Profil</span>
-</nav>
 
 <style>
 .header-arena{display:flex;justify-content:space-between;align-items:center;padding:12px;background:#000;color:#fff}
@@ -393,22 +376,14 @@ function closeInscription(){
 </script>
 <!-- BAR GDNA - Clips + Vrais Sections - Iframe - Clips intact -->
 <style>
-#gdna-bar{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-around;background:#fff;border-top:1px solid #eee;padding:8px 0 10px;z-index:9999}
-#gdna-bar button{flex:1;border:none;background:none;font-size:12px}
 #gdna-frame{position:fixed;inset:0;background:#fff;z-index:9998;display:none}
 #gdna-frame iframe{width:100%;height:100%;border:none}
 </style>
 <style>
-#mini-bar{position:fixed;bottom:72px;left:56px;right:56px;display:flex;justify-content:center;gap:10px;z-index:9999}
+#mini-bar{position:fixed;bottom:72px;left:56px;right:56px;display:flex;justify-content:center;gap:8px;z-index:9999}
 #mini-bar button{border:1px solid #333;background:#111;color:#fff;padding:8px 14px;border-radius:20px;font-weight:700;font-size:13px}
 </style>
   
-<div id="gdna-bar">
-  <button onclick="closeFrame()">🎬<br>Clips</button>
-  <button onclick="openFrame('/messages')">💬<br>Messages</button>
-  <button onclick="openFrame('/shop')">🛍️<br>Boutique</button>
-  <button onclick="openFrame('/calls')">📞<br>Appels</button>
-</div>
 <div id="gdna-frame"><iframe id="gdna-iframe" src=""></iframe></div>
 </body>
 </html>
