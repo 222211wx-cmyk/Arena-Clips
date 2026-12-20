@@ -104,6 +104,18 @@ ALTER TABLE clips.users ADD COLUMN IF NOT EXISTS city text NOT NULL DEFAULT '';
 ALTER TABLE clips.users ADD COLUMN IF NOT EXISTS link text NOT NULL DEFAULT '';
 ALTER TABLE clips.users ADD COLUMN IF NOT EXISTS avatar_key text;
 ALTER TABLE clips.users ADD COLUMN IF NOT EXISTS prefs jsonb NOT NULL DEFAULT '{}';
+CREATE TABLE IF NOT EXISTS clips.linked_contacts (
+  id bigserial PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES clips.users(id) ON DELETE CASCADE,
+  name text NOT NULL DEFAULT '',
+  phone text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (user_id, phone)
+);
+CREATE TABLE IF NOT EXISTS clips.contact_sync (
+  user_id uuid PRIMARY KEY REFERENCES clips.users(id) ON DELETE CASCADE,
+  activated_at timestamptz NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS clips.support (
   id bigserial PRIMARY KEY,
   user_id uuid REFERENCES clips.users(id) ON DELETE SET NULL,
@@ -116,10 +128,12 @@ ALTER TABLE clips.users ADD COLUMN IF NOT EXISTS cover_key text;
 CREATE TABLE IF NOT EXISTS clips.media (
   id bigserial PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES clips.users(id) ON DELETE CASCADE,
-  kind text NOT NULL CHECK (kind IN ('photo','video')),
+  kind text NOT NULL CHECK (kind IN ('photo','video','pdf')),
   key text UNIQUE NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE clips.media DROP CONSTRAINT IF EXISTS media_kind_check;
+ALTER TABLE clips.media ADD CONSTRAINT media_kind_check CHECK (kind IN ('photo','video','pdf'));
 CREATE INDEX IF NOT EXISTS media_user_idx ON clips.media (user_id, kind, created_at DESC);
 CREATE TABLE IF NOT EXISTS clips.favorites (
   user_id uuid NOT NULL REFERENCES clips.users(id) ON DELETE CASCADE,
@@ -379,7 +393,7 @@ export async function addMedia(userId, kind, key, privacy = 'public') {
 }
 export async function listMedia(userId, kind, viewerId) {
   const own = viewerId === userId;
-  const { rows } = await pool.query(`SELECT m.id, m.kind, m.key, m.privacy, m.created_at FROM clips.media m WHERE m.user_id = $1 AND m.kind = $2
+  const { rows } = await pool.query(`SELECT m.id, m.kind, m.key, m.privacy, m.created_at FROM clips.media m WHERE m.user_id = $1 AND (m.kind = $2 OR ($2 = 'photo' AND m.kind = 'pdf'))
     AND ($3::boolean OR m.privacy = 'public' OR (m.privacy = 'followers' AND ${accepted(4, '$1::uuid')})) ORDER BY m.created_at DESC, m.id DESC LIMIT 200`, [userId, kind, own, viewerId || null]);
   return rows;
 }
@@ -563,3 +577,18 @@ export async function notificationFeed(userId, types, since) {
   return { items: rows.map((r) => ({ type: r.type, who: r.who, handle: r.handle, clip: r.clip_id, detail: r.detail, at: r.at })), fresh: rows.filter((r) => new Date(r.at).getTime() > t).length };
 }
 export const addSupport = (userId, kind, message, contact) => pool.query('INSERT INTO clips.support (user_id, kind, message, contact) VALUES ($1,$2,$3,$4)', [userId, kind, message, contact]);
+
+export async function activateContacts(userId, rows) {
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query('INSERT INTO clips.contact_sync (user_id) VALUES ($1) ON CONFLICT (user_id) DO UPDATE SET activated_at = now()', [userId]);
+    for (const [phone, name] of rows) await c.query('INSERT INTO clips.linked_contacts (user_id, name, phone) VALUES ($1,$2,$3) ON CONFLICT (user_id, phone) DO UPDATE SET name = EXCLUDED.name', [userId, name, phone]);
+    await c.query('COMMIT');
+  } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
+  return (await pool.query('SELECT count(*)::int AS n FROM clips.linked_contacts WHERE user_id=$1', [userId])).rows[0].n;
+}
+export async function linkedContacts(userId) {
+  const [l, a] = await Promise.all([pool.query('SELECT name, phone FROM clips.linked_contacts WHERE user_id=$1 ORDER BY name, phone LIMIT 500', [userId]), pool.query('SELECT 1 FROM clips.contact_sync WHERE user_id=$1', [userId])]);
+  return { activated: a.rowCount > 0, contacts: l.rows };
+}
