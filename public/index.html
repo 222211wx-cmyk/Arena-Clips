@@ -137,6 +137,12 @@
   </section>
 
 
+<div id="mini-bar">
+  <button onclick="openFrame('/services')">SRV</button>
+  <button onclick="openFrame('/shop')">STR</button>
+  <button onclick="openFrame('/messages')">C&M</button>
+</div>
+
   <!-- Views: real count from the database, bottom-right above Profil -->
   <div id="eye-row" class="absolute right-3 z-20 flex items-center gap-2 bottom-[calc(env(safe-area-inset-bottom)+68px)]">
     <div id="views" class="flex shrink-0 items-center gap-1 rounded-full bg-black/45 px-2.5 py-1 text-xs font-bold ring-1 ring-white/20" aria-label="Vues"><span aria-hidden="true">👁️</span><span id="views-n">0</span></div>
@@ -384,6 +390,7 @@ function closeInscription(){
   document.getElementById('inscriptionModal').style.display='none';
   document.body.classList.remove('modal-open');
 }
+</script>
 <!-- BAR GDNA - Clips + Vrais Sections - Iframe - Clips intact -->
 <style>
 #gdna-bar{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-around;background:#fff;border-top:1px solid #eee;padding:8px 0 10px;z-index:9999}
@@ -392,14 +399,9 @@ function closeInscription(){
 #gdna-frame iframe{width:100%;height:100%;border:none}
 </style>
 <style>
-#mini-bar{position:fixed;bottom:72px;left:56px;right:56px;display:flex;justify-content:center;gap:10px;z-index:9997}
+#mini-bar{position:fixed;bottom:72px;left:56px;right:56px;display:flex;justify-content:center;gap:10px;z-index:9999}
 #mini-bar button{border:1px solid #333;background:#111;color:#fff;padding:8px 14px;border-radius:20px;font-weight:700;font-size:13px}
 </style>
-<div id="mini-bar">
-  <button onclick="openFrame('/services')">SRV</button>
-  <button onclick="openFrame('/shop')">STR</button>
-  <button onclick="openFrame('/messages')">C&M</button>
-</div>
   
 <div id="gdna-bar">
   <button onclick="closeFrame()">🎬<br>Clips</button>

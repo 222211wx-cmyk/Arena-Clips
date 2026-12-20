@@ -1441,5 +1441,4 @@ function openFrame(url){
 function closeFrame(){
   document.getElementById('gdna-frame').style.display = 'none';
   document.getElementById('gdna-iframe').src = '';
- }
-  }
+}
