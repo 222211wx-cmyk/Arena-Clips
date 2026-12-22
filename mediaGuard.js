@@ -13,7 +13,7 @@ import { classify, refusalMessage } from './moderate.js';
 import { hasAudio, duration } from './audio.js';
 
 const API = () => (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
-const EXPLICIT = 0.7, SUGGESTIVE = 0.35, MAX_SAMPLES = 60, MAX_WORDS = 3, MAX_SUGGESTIVE_SHARE = 0.3, PAD = 0.15;
+const EXPLICIT = 0.7, SUGGESTIVE = 0.35, MAX_SAMPLES = 60, MAX_WORDS = 3, MAX_SUGGESTIVE_SHARE = 0.3, PAD = 0.15, PARALLEL = 4;
 
 const run = (cmd, args, ms = 120000) => new Promise((ok, ko) => {
   const p = spawn(cmd, args, { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -34,24 +34,24 @@ async function sample(src, dir, isImg) {
   await run('ffmpeg', ['-hide_banner', '-nostdin', '-y', '-i', src, '-an', '-vf', `fps=1/${step},scale='min(512,iw)':-2`, '-frames:v', String(MAX_SAMPLES), '-q:v', '4', path.join(dir, 'f%03d.jpg')], 300000);
   return { step, dur };
 }
-async function scores(buffers, key) {   // one {sexual, minors} per picture, 16 per request
-  const out = [];
-  for (let i = 0; i < buffers.length; i += 16) {
-    const chunk = buffers.slice(i, i + 16);
+async function scores(buffers, key) {   // one {sexual, minors} per picture; omni-moderation takes one picture per request
+  const one = async (b, i) => {
     try {
       const r = await fetch(`${API()}/moderations`, {
-        method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(90000),
-        body: JSON.stringify({ model: 'omni-moderation-latest', input: chunk.map((b) => ({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b.toString('base64')}` } })) }),
+        method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20000),
+        body: JSON.stringify({ model: 'omni-moderation-latest', input: [{ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b.toString('base64')}` } }] }),
       });
       if (!r.ok) throw new Error('image moderation HTTP ' + r.status + ' ' + (r.status === 400 ? (await r.text().catch(() => '')).slice(0, 300) : ''));
-      const res = (await r.json()).results || [];
-      if (res.length !== chunk.length) throw new Error('image moderation: bad answer');
-      for (const x of res) out.push({ sexual: Math.max(x.category_scores?.sexual ?? 0, x.categories?.sexual ? 1 : 0), minors: Math.max(x.category_scores?.['sexual/minors'] ?? 0, x.categories?.['sexual/minors'] ? 1 : 0) });
+      const x = (await r.json()).results?.[0];
+      if (!x) throw new Error('image moderation: bad answer');
+      return { sexual: Math.max(x.category_scores?.sexual ?? 0, x.categories?.sexual ? 1 : 0), minors: Math.max(x.category_scores?.['sexual/minors'] ?? 0, x.categories?.['sexual/minors'] ? 1 : 0) };
     } catch (e) {   // fail open, as moderateText(): an API error never blocks Publish
-      console.warn('[guardian] image moderation skipped, ' + chunk.length + ' picture(s) NOT checked:', e.message);
-      out.push(...chunk.map(() => ({ sexual: 0, minors: 0 })));
+      console.warn(`[guardian] image moderation skipped, picture ${i + 1}/${buffers.length} NOT checked:`, e.message);
+      return { sexual: 0, minors: 0 };
     }
-  }
+  };
+  const out = [];
+  for (let i = 0; i < buffers.length; i += PARALLEL) out.push(...await Promise.all(buffers.slice(i, i + PARALLEL).map((b, j) => one(b, i + j))));
   return out;
 }
 
