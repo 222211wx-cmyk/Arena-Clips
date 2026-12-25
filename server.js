@@ -329,7 +329,8 @@ const limiter = (windowMs, limit) => {
     hits.set(k, t);
     if (t.length >= limit) return null;
     const mark = now + Math.random() / 1000; t.push(mark);
-    return () => { const i = t.indexOf(mark); if (i >= 0) t.splice(i, 1); };
+    // look the list up again: another request for this key may have replaced it since
+    return () => { const l = hits.get(k) || [], i = l.indexOf(mark); if (i >= 0) l.splice(i, 1); };
   };
 };
 const tooMany = (res) => res.status(429).json({ error: 'Trop de tentatives, réessayez dans quelques minutes', code: 'TOO_MANY_ATTEMPTS' });
