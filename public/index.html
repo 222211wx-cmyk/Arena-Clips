@@ -13,6 +13,7 @@
 <meta name="arena-base" content="{{CANONICAL_URL}}">
 <meta name="arena-site" content="{{SITE_URL}}">
 <meta name="arena-brand" content="{{BRAND_NAME}}">
+<meta name="arena-gdna" content="{{GDNA_URL}}">
 <script src="https://cdn.tailwindcss.com"></script>
 <script>tailwind.config={theme:{extend:{colors:{gold:'#FFD700'}}}}</script>
 <script src="https://unpkg.com/lucide@latest"></script>
@@ -295,6 +296,7 @@
     <video id="pc-v" controls playsinline loop class="block w-full bg-black" style="height:calc(100% - 44px)"></video>
   </div>
 </div>
+<script defer src="/auth.js?v={{BUILD_ID}}"></script>
 <script defer src="/app.js?v={{BUILD_ID}}"></script>
 <script type="module" src="/upload.js?v={{BUILD_ID}}"></script>
 <!-- ربط Arena-Clips بالوحش - Qaisypro-uploader -->
