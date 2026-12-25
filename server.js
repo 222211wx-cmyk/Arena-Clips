@@ -16,6 +16,9 @@ import { extractArchive, pieceSize, ARCHIVE_EXTS } from './extract.js';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { firstRefusal, refuseTitle, refuseUsername } from './moderate.js';
 import * as db from './db.js';
+import * as gdna from './gdna.js';
+import { rank, allowance } from './discover.js';
+import { clientIp } from './client-ip.js';
 import { dbConfigured, migrate, getDefaultUserId, feed as dbFeed, clipById, upsertClip, knownKeys } from './db.js';
 
 // One build id per deployment: injected in the HTML and in asset URLs (?v=) so a new deploy is never mixed with an old cache.
@@ -123,6 +126,11 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: '4mb' }));
+app.use((req, res, next) => {
+  Object.defineProperty(req, 'ip', { value: clientIp(req), configurable: true });
+  gdna.visitor.run(req.ip, next);
+});
+gdna.useKeyStore(db.serverKey);
 
 // Music playlist + AI (work without R2)
 app.get('/api/music', (req, res) => res.json({ tracks: searchMusic(String(req.query.q || '')) }));
@@ -289,6 +297,9 @@ const presentUser = async (u) => u && ({ id: u.id, handle: u.handle, name: u.dis
 app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 app.use('/api', wrapMw(async (req) => {
   req.user = dbConfigured ? await db.userBySession(sidOf(req)) : null;
+  // a stale token kept by the browser must not hide a fresh cookie (automatic sign-in only sets the cookie)
+  const jar = (/(?:^|;\s*)sid=([a-f0-9]{64})/.exec(req.headers.cookie || '') || [])[1];
+  if (!req.user && jar && jar !== sidOf(req) && dbConfigured) req.user = await db.userBySession(jar);
   const gid = (/(?:^|;\s*)gid=([a-f0-9]{32})/.exec(req.headers.cookie || '') || [])[1];
   req.guest = !req.user && gid && dbConfigured ? await db.guestByToken(gid) : null;
   req.viewer = req.user || req.guest;
@@ -309,35 +320,149 @@ const presentAll = async (req, rows) => {
 };
 const needDb = (req, res, next) => dbConfigured ? next() : res.status(503).json({ error: 'Base de données non configurée (DATABASE_URL)' });
 
-// tiny in-memory throttle for login/signup (per IP, 20 tries / 10 min)
-const tries = new Map();
-const throttle = (req, res, next) => {
-  const k = req.ip, now = Date.now(), t = (tries.get(k) || []).filter((x) => now - x < 600000);
-  if (t.length >= 20) return res.status(429).json({ error: 'Trop de tentatives, réessayez dans quelques minutes' });
-  t.push(now); tries.set(k, t); next();
+// In-memory throttle for sign-in routes. Many people share one IP (carrier networks, a stadium Wi-Fi), so only
+// FAILED attempts count tightly, per IP + account; the per-IP ceiling on all requests is deliberately high.
+const limiter = (windowMs, limit) => {
+  const hits = new Map();
+  return (k) => {
+    const now = Date.now(), t = (hits.get(k) || []).filter((x) => now - x < windowMs);
+    hits.set(k, t);
+    if (t.length >= limit) return null;
+    const mark = now + Math.random() / 1000; t.push(mark);
+    return () => { const i = t.indexOf(mark); if (i >= 0) t.splice(i, 1); };
+  };
 };
+const tooMany = (res) => res.status(429).json({ error: 'Trop de tentatives, réessayez dans quelques minutes', code: 'TOO_MANY_ATTEMPTS' });
+const perIp = limiter(5 * 60000, 600), failed = limiter(15 * 60000, 20);
+const throttle = (req, res, next) => {
+  if (!perIp(req.ip)) return tooMany(res);
+  const b = req.body || {}, who = String(b.email ?? b.challengeId ?? b.resetToken ?? req.user?.id ?? '').trim().toLowerCase().slice(0, 120);
+  const forget = failed(`${req.ip}|${who}`);
+  if (!forget) return tooMany(res);
+  res.on('finish', () => { if (res.statusCode < 400) forget(); });
+  next();
+};
+const strictPerIp = limiter(10 * 60000, 20);
+const strictThrottle = (req, res, next) => strictPerIp(req.ip) ? next() : tooMany(res);
 
 const auth = express.Router();
 auth.use(needDb);
+const SOURCES = ['hassania-agadir'];
+const gdevOf = (req) => (/(?:^|;\s*)gdev=([^;]+)/.exec(req.headers.cookie || '') || [])[1];
+const keepDevice = (req, res, cookies) => { if (cookies.gdna_device) res.cookie(gdna.DEVICE, cookies.gdna_device, { maxAge: 400 * 864e5, httpOnly: true, sameSite: 'lax', secure: secure(req), path: '/' }); };
+const asGdna = (req, extra = {}) => ({ gdna_device: gdevOf(req), ...extra });
+const gdnaFail = (res, r) => res.status(r.status >= 400 ? r.status : 502).json({ error: r.data.code || 'SERVER_ERROR', code: r.data.code || 'SERVER_ERROR' });
+const openSession = async (req, res, u) => {
+  setSid(req, res, await db.createSession(u.id));
+  res.clearCookie('sso_off', { path: '/' });
+  res.json({ status: 'ok', user: await presentUser(u), token: res.locals.sid });
+};
+// A GDNA answer to a sign-in: a session (finish here) or a request to verify this device with a code.
+const finishGdna = async (req, res, r, password) => {
+  if (r.status >= 300) return gdnaFail(res, r);
+  keepDevice(req, res, r.cookies);
+  if (r.data.status === 'device_verification') return res.json(r.data);
+  const who = await gdna.identityOf(r.cookies);
+  if (!who) return gdnaFail(res, { status: 502, data: {} });
+  return openSession(req, res, await db.linkGdna(who, password));
+};
+const emailOk = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) && v.length <= 200;
 auth.post('/signup', throttle, wrap(async (req, res) => {
-  const email = String(req.body?.email || '').trim().toLowerCase(), username = String(req.body?.username || '').trim().toLowerCase().replace(/\s+/g, '_'), name = String(req.body?.name || '').trim().replace(/\s+/g, ' '), password = String(req.body?.password || '');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 200) return res.status(400).json({ error: 'Adresse e-mail invalide', field: 'email' });
-  if (!/^[a-z0-9_.]{3,24}$/.test(username)) return res.status(400).json({ error: 'Nom d’utilisateur : 3 à 24 caractères, avec des lettres minuscules, des chiffres, _ ou .', field: 'username' });
-  if (req.body?.name !== undefined && (name.length < 3 || name.length > 40)) return res.status(400).json({ error: 'Nom complet : 3 à 40 caractères', field: 'name' });
-  if (password.length < 8 || password.length > 200) return res.status(400).json({ error: 'Mot de passe : 8 caractères minimum', field: 'password' });
-  const r = await db.signup({ email, username, name: name || username, password });
-  if (r.error) return res.status(409).json({ error: r.error === 'email' ? 'Cette adresse e-mail a déjà un compte' : 'Ce nom d’utilisateur est déjà pris', field: r.error });
-  setSid(req, res, await db.createSession(r.user.id));
-  res.json({ user: await presentUser(r.user), token: res.locals.sid });
+  const email = String(req.body?.email || '').trim().toLowerCase(), name = String(req.body?.name || '').trim().replace(/\s+/g, ' '), password = String(req.body?.password || '');
+  if (name.length < 3 || name.length > 40) return res.status(400).json({ error: 'Nom complet : 3 à 40 caractères', code: 'NAME_INVALID' });
+  if (!emailOk(email)) return res.status(400).json({ error: 'Adresse e-mail invalide', code: 'EMAIL_INVALID' });
+  if (password.length < 8 || Buffer.byteLength(password) > 72) return res.status(400).json({ error: 'Mot de passe : 8 caractères minimum', code: 'PASSWORD_WEAK' });
+  const source = SOURCES.includes(req.body?.source) ? req.body.source : undefined;
+  if (gdna.GDNA) return finishGdna(req, res, await gdna.call('/api/auth/v2/register', { name, email, password, source }, asGdna(req)), password);
+  const r = await db.signup({ email, username: `${db.norm(name).replace(/[^a-z0-9_.]/g, '').slice(0, 14) || 'membre'}_${crypto.randomBytes(3).toString('hex')}`, name, password });
+  if (r.error) return res.status(409).json({ error: 'Cette adresse e-mail a déjà un compte', code: 'EMAIL_TAKEN' });
+  return openSession(req, res, r.user);
 }));
 auth.post('/login', throttle, wrap(async (req, res) => {
-  const u = await db.login(String(req.body?.email || '').trim(), String(req.body?.password || ''));
-  if (!u) return res.status(401).json({ error: 'E-mail ou mot de passe incorrect' });
-  setSid(req, res, await db.createSession(u.id));
-  res.json({ user: await presentUser(u), token: res.locals.sid });
+  const email = String(req.body?.email || '').trim(), password = String(req.body?.password || '');
+  const bad = () => res.status(401).json({ error: 'E-mail ou mot de passe incorrect', code: 'INVALID_CREDENTIALS' });
+  if (!gdna.GDNA) { const u = await db.login(email, password); return u ? openSession(req, res, u) : bad(); }
+  let r = await gdna.call('/api/auth/v2/login', { identifier: email, password, rememberMe: true }, asGdna(req));
+  if (r.data.code === 'INVALID_CREDENTIALS') {
+    // an account created on Arena-Clips before the two were joined: move it to GDNA with the same e-mail and password
+    const old = await db.login(email, password);
+    if (old && !old.gdna_id) r = await gdna.call('/api/auth/v2/register', { name: old.display_name.padEnd(3, '_'), email: old.email, password }, asGdna(req));
+    if (r.data.code === 'EMAIL_TAKEN') return bad();
+  }
+  return finishGdna(req, res, r, password);
 }));
-auth.post('/logout', wrap(async (req, res) => { await db.endSession(sidOf(req)); res.clearCookie(SID, { path: '/' }); res.json({ ok: true }); }));
+// pass-throughs for the rest of the GDNA sign-in experience (device code, forgotten password)
+const relay = (path, pick, after) => wrap(async (req, res) => {
+  if (!gdna.GDNA) return res.status(503).json({ code: 'CHANNEL_UNAVAILABLE' });
+  const r = await gdna.call(path, pick(req.body || {}), asGdna(req));
+  return after ? after(req, res, r) : r.status < 300 ? res.json(r.data) : gdnaFail(res, r);
+});
+auth.post('/device/send', throttle, relay('/api/auth/v2/device/send', (b) => ({ challengeId: b.challengeId, channel: b.channel })));
+auth.post('/device/verify', throttle, relay('/api/auth/v2/device/verify', (b) => ({ challengeId: b.challengeId, code: b.code, rememberMe: true }), (req, res, r) => finishGdna(req, res, r)));
+auth.post('/forgot', throttle, relay('/api/auth/v2/forgot/email/send', (b) => ({ email: b.email, source: SOURCES.includes(b.source) ? b.source : undefined })));
+auth.post('/reset', throttle, relay('/api/auth/v2/forgot/reset', (b) => ({ resetToken: b.resetToken, newPassword: b.newPassword })));
+auth.post('/logout', wrap(async (req, res) => {
+  const u = req.user;
+  await db.endSession(sidOf(req)); res.clearCookie(SID, { path: '/' });
+  res.cookie('sso_off', String(Date.now()), { maxAge: 365 * 864e5, httpOnly: true, sameSite: 'lax', secure: secure(req), path: '/' });
+  // also end this browser's GDNA session: the app follows `next`
+  const next = gdna.GDNA && u?.gdna_id && (await gdna.up()) ? `${gdna.GDNA}/api/sso/logout?code=${await db.issueCode(u.id, 'logout')}` : null;
+  res.json({ ok: true, next });
+}));
 app.use('/api/auth', auth);
+
+// ---- automatic sign-in between Arena-Clips and GDNA Arena (two domains), see gdna.js ----
+const sso = express.Router();
+const cookie = (req, name) => (new RegExp(`(?:^|;\\s*)${name}=([^;]*)`).exec(req.headers.cookie || '') || [])[1];
+const safePath = (v) => (typeof v === 'string' && /^\/(?![/\\])[^\s\\]{0,500}$/.test(v) && !/^\/(api|sso)\//.test(v) ? v : '/');
+const ssoCookie = (req, maxAge) => ({ maxAge, httpOnly: true, sameSite: 'lax', secure: secure(req), path: '/' });
+const selfUrl = (req) => `${secure(req) ? 'https' : 'http'}://${req.get('host')}`;
+sso.use((req, res, next) => { res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }); return gdna.GDNA && dbConfigured ? next() : res.redirect(303, '/'); });
+// GDNA asks: who is signed in on this browser?
+sso.get('/authorize', wrap(async (req, res) => {
+  const back = String(req.query.return || ''), state = String(req.query.state || '');
+  const allowed = [gdna.GDNA, gdna.GDNA.replace('://', '://www.')];
+  if (!allowed.includes(back) || !/^[\w-]{16,128}$/.test(state)) return res.status(400).send('Bad request');
+  const since = Number(req.query.since) || 0;   // the asker signed out at this moment: only a later sign-in counts
+  const u = !since || (await db.sessionStartedAt(sidOf(req))) > since ? await db.userBySession(sidOf(req)) : null;
+  const q = u?.gdna_id ? `code=${await db.issueCode(u.id, 'login')}` : 'none=1';
+  res.redirect(303, `${back}/api/sso/callback?${q}&state=${state}`);
+}));
+// Signed out here: ask GDNA.
+sso.get('/pull', wrap(async (req, res) => {
+  const dest = safePath(req.query.next);
+  if ((await db.userBySession(sidOf(req))) || !(await gdna.up())) return res.redirect(303, dest);
+  const state = crypto.randomBytes(24).toString('base64url');
+  res.cookie('sso_state', `${state}.${Buffer.from(dest).toString('base64url')}`, ssoCookie(req, 300000));
+  res.redirect(303, `${gdna.GDNA}/api/sso/authorize?state=${state}&return=${encodeURIComponent(selfUrl(req))}&since=${Number(cookie(req, 'sso_off')) || 0}`);
+}));
+sso.get('/callback', wrap(async (req, res) => {
+  const [state, dest64] = String(cookie(req, 'sso_state') || '').split('.');
+  const dest = safePath(Buffer.from(dest64 || '', 'base64url').toString());
+  res.clearCookie('sso_state', { path: '/' });
+  if (typeof req.query.code === 'string' && state && req.query.state === state) {
+    const r = await gdna.call('/api/sso/redeem', { code: req.query.code });
+    if (r.status === 200 && r.data.purpose === 'login') {
+      setSid(req, res, await db.createSession((await db.linkGdna(r.data)).id));
+      res.clearCookie('sso_off', { path: '/' });
+    }
+  }
+  res.redirect(303, dest);
+}));
+sso.get('/public-key', wrap(async (req, res) => res.json({ key: await gdna.publicKey() })));
+// GDNA redeems a code we issued (server to server). Single use.
+sso.post('/redeem', wrap(async (req, res) => { const who = await db.redeemCode(req.body?.code); return who ? res.json(who) : res.status(400).json({ error: 'CODE_INVALID' }); }));
+// The user logged out on GDNA: end this browser's session here too, then go back.
+sso.get('/logout', wrap(async (req, res) => {
+  // only a real navigation coming from GDNA may sign the visitor out
+  const from = String(req.headers.referer || '');
+  if ([gdna.GDNA, gdna.GDNA.replace('://', '://www.')].some((o) => from.startsWith(`${o}/`))) {
+    await db.endSession(sidOf(req)); res.clearCookie(SID, { path: '/' });
+    res.cookie('sso_off', String(Date.now()), ssoCookie(req, 365 * 864e5));
+  }
+  res.redirect(303, gdna.GDNA);
+}));
+app.use('/sso', sso);
 
 // ---- Social: like / save / share / comments / follow / citizen card / messages / profile (all stored in Postgres) ----
 const social = express.Router();
@@ -547,9 +672,32 @@ social.patch('/me', needUser, wrap(async (req, res) => {
   if (r.error) return res.status(409).json({ error: 'Ce nom d’utilisateur est déjà pris', field: 'username' });
   res.json({ user: await presentUser(r.user) });
 }));
+// A short GDNA session opened with the password the user just typed (null if GDNA refuses it).
+async function gdnaSession(req, password) {
+  const gdev = (/(?:^|;\s*)gdev=([^;]+)/.exec(req.headers.cookie || '') || [])[1];
+  const r = await gdna.call('/api/auth/v2/login', { identifier: req.user.email, password }, { gdna_device: gdev });
+  return r.cookies['connect.sid'] && r.data.status === 'ok' ? { 'connect.sid': r.cookies['connect.sid'], gdna_device: r.cookies.gdna_device || gdev } : null;
+}
+// Make the locally kept password copy match GDNA before an action that asks for it.
+async function syncPassword(req, password) {
+  if (!gdna.GDNA || !req.user.gdna_id || !req.user.email || !password) return;
+  const g = await gdnaSession(req, password);
+  if (g) { await db.setPassword(req.user.id, password); await gdna.call('/api/auth/logout', {}, g); }
+}
 social.post('/me/password', needUser, throttle, wrap(async (req, res) => {
   const cur = String(req.body?.current || ''), next = String(req.body?.next || '');
   if (next.length < 8 || next.length > 200) return res.status(400).json({ error: 'Nouveau mot de passe : 8 caractères minimum' });
+  if (gdna.GDNA && req.user.gdna_id) {
+    const g = await gdnaSession(req, cur);
+    if (!g) return res.status(403).json({ error: 'Mot de passe actuel incorrect' });
+    const r = await gdna.call('/api/auth/change-password', { currentPassword: cur, newPassword: next }, g);
+    if (r.status >= 300) return res.status(r.status).json({ error: r.data.error || 'Changement impossible' });
+    // the change bumps the account's credential epoch: read the new one so this device keeps its automatic sign-in
+    const fresh = await gdna.call('/api/auth/v2/login', { identifier: req.user.email, password: next }, { gdna_device: g.gdna_device });
+    const who = await gdna.identityOf(fresh.cookies);
+    if (who) await db.linkGdna(who, next); else await db.setPassword(req.user.id, next);
+    return res.json({ ok: true });
+  }
   if (!(await db.changePassword(req.user.id, cur, next))) return res.status(403).json({ error: 'Mot de passe actuel incorrect' });
   res.json({ ok: true });
 }));
@@ -559,15 +707,16 @@ social.get('/notifications', needUser, wrap(async (req, res) => {
   if (!req.user.notifications) return res.json({ items: [], fresh: 0, off: true });
   res.json(await db.notificationFeed(req.user.id, types, pr.notif_seen));
 }));
-social.post('/support', throttle, wrap(async (req, res) => {
+social.post('/support', strictThrottle, wrap(async (req, res) => {
   const kind = req.body?.kind === 'bug' ? 'bug' : 'contact', message = String(req.body?.message || '').trim().slice(0, 2000), contact = String(req.body?.contact || '').trim().slice(0, 200);
   if (message.length < 5) return res.status(400).json({ error: 'Décrivez votre message en quelques mots' });
   await db.addSupport(req.user?.id || null, kind, message, contact);
   console.log(`[support] ${kind} from ${req.user?.handle || 'anonymous'}`);
   res.json({ ok: true });
 }));
-social.post('/me/check-password', needUser, throttle, wrap(async (req, res) => res.json({ ok: await db.passwordOk(req.user.id, req.body?.password) })));
+social.post('/me/check-password', needUser, throttle, wrap(async (req, res) => { await syncPassword(req, req.body?.password); res.json({ ok: await db.passwordOk(req.user.id, req.body?.password) }); }));
 social.delete('/me', needUser, wrap(async (req, res) => {
+  await syncPassword(req, String(req.body?.password || ''));
   const keys = await db.deleteAccount(req.user.id, String(req.body?.password || ''));
   if (!keys) return res.status(403).json({ error: 'Mot de passe incorrect' });
   res.clearCookie(SID, { path: '/' });
@@ -652,6 +801,20 @@ api.get('/clips/:id/download', wrap(async (req, res) => {
   res.set('Cache-Control', 'no-store').redirect(302, url);
 }));
 
+// GDNA Arena posts and events to suggest inside the Hassania feed (see discover.js). Signed-in visitors only.
+let discovery = { at: 0, data: { posts: [], events: [] } };
+api.get('/discover', needDb, wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!req.user || !gdna.GDNA) return res.json({ items: [] });
+  if (Date.now() - discovery.at > 5 * 60000) {
+    discovery.at = Date.now();
+    const r = await gdna.call('/api/discover');
+    if (r.status === 200) discovery.data = r.data;
+  }
+  const texts = await db.interestTexts(req.user.id);
+  res.json({ items: rank(discovery.data, texts).slice(0, allowance(texts.length)) });
+}));
+
 // The feed: straight from the database, newest first, keyset-paginated (?limit=&before=).
 api.get('/clips', needDb, wrap(async (req, res) => {
   const { rows, next } = await dbFeed({ limit: Number(req.query.limit) || 10, before: /^[\w:.+-]+_[\w.-]+$/.test(req.query.before || '') ? req.query.before : undefined, q: String(req.query.q || '').trim().slice(0, 80) || undefined, viewerId: req.user?.id });
@@ -699,7 +862,7 @@ app.get('/api/config', async (req, res) => {
 app.use('/api', api);
 app.use('/vendor/ffmpeg', express.static(nm('@ffmpeg/ffmpeg/dist/esm')));
 app.use('/vendor/core', express.static(nm('@ffmpeg/core/dist/esm')));
-const vars = { BRAND_NAME, TAB_LABEL, CANONICAL_URL, BUILD_ID, SITE_URL: process.env.MAIN_SITE_URL || 'https://gdnaarena.app/' };
+const vars = { GDNA_URL: gdna.GDNA || '', BRAND_NAME, TAB_LABEL, CANONICAL_URL, BUILD_ID, SITE_URL: process.env.MAIN_SITE_URL || 'https://gdnaarena.app/' };
 const template = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
 const attr = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const render = (extra = {}) => template.replace(/\{\{(\w+)\}\}/g, (_, k) => attr({ ...vars, OG_TITLE: BRAND_NAME, PAGE_URL: CANONICAL_URL, ...extra }[k] ?? ''));
@@ -712,7 +875,7 @@ app.get('/c/:id', async (req, res) => {
   if (dbConfigured && clipId(id)) { const m = await clipById(id).catch(() => null); title = (m?.description || m?.title || '').split('\n')[0].slice(0, 90); }
   noStore(res).type('html').send(render({ OG_TITLE: title ? `${title} - ${BRAND_NAME}` : BRAND_NAME, PAGE_URL: `${CANONICAL_URL}/c/${id}` }));
 });
-app.get(['/', '/index.html', '/arena-clips', '/arena-clips/*splat', '/arena-race', '/arena-race/*splat', '/arena-appel', '/arena-appel/*splat'], sendIndex);   // /arena-clips = direct link to the Clips feed
+app.get(['/', '/index.html', '/hassania-agadir', '/hassania-agadir/*splat', '/arena-clips', '/arena-clips/*splat', '/arena-race', '/arena-race/*splat', '/arena-appel', '/arena-appel/*splat'], sendIndex);   // /arena-clips = direct link to the Clips feed
 app.use(express.static(path.join(__dirname, 'public'), { index: false, setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
 app.use(sendIndex);
 

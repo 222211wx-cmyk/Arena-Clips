@@ -125,6 +125,16 @@ CREATE TABLE IF NOT EXISTS clips.support (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE clips.users ADD COLUMN IF NOT EXISTS cover_key text;
+ALTER TABLE clips.users ADD COLUMN IF NOT EXISTS gdna_id integer;
+ALTER TABLE clips.users ADD COLUMN IF NOT EXISTS gdna_epoch integer;
+CREATE UNIQUE INDEX IF NOT EXISTS users_gdna_idx ON clips.users (gdna_id);
+CREATE TABLE IF NOT EXISTS clips.sso_codes (
+  code_hash text PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES clips.users(id) ON DELETE CASCADE,
+  purpose text NOT NULL,
+  expires_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS clips.server_keys (name text PRIMARY KEY, pem text NOT NULL);
 CREATE TABLE IF NOT EXISTS clips.media (
   id bigserial PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES clips.users(id) ON DELETE CASCADE,
@@ -332,7 +342,7 @@ const checkPw = (pw, stored) => {
   const a = Buffer.from(h, 'hex'), b = crypto.scryptSync(pw, salt, 64);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 };
-const USER_COLS = 'id, handle, display_name, bio, city, link, avatar_key, cover_key, email, notifications, private_profile, allow_messages, language, prefs, created_at';
+const USER_COLS = 'id, handle, display_name, bio, city, link, avatar_key, cover_key, email, notifications, private_profile, allow_messages, language, prefs, created_at, gdna_id, gdna_epoch';
 export async function signup({ email, username, name, password }) {
   try {
     const { rows } = await pool.query(
@@ -361,6 +371,60 @@ export async function login(email, password) {
   if (!u || !checkPw(password, u.password_hash)) { crypto.scryptSync(password, 'x', 64); return null; }
   delete u.password_hash; return u;
 }
+// ---- the GDNA Arena account behind a local profile (see gdna.js) ----
+// Finds or creates the profile. `password` is only given after the person typed it: it lets an older Arena-Clips-only
+// account with the same e-mail be attached, and keeps the settings that ask for the password working.
+export async function linkGdna({ id, epoch, email, name, username }, password) {
+  const mail = String(email || '').toLowerCase() || null;
+  let row = (await pool.query('SELECT id, password_hash FROM clips.users WHERE gdna_id = $1', [id])).rows[0];
+  if (!row && mail && password) {
+    const old = (await pool.query('SELECT id, password_hash FROM clips.users WHERE lower(email) = $1 AND gdna_id IS NULL', [mail])).rows[0];
+    if (old && checkPw(password, old.password_hash)) row = old;
+  }
+  if (!row) {
+    const base = (norm(username || name).replace(/[^a-z0-9_.]/g, '') || 'membre').slice(0, 18).padEnd(3, '_');
+    const display = String(name || username || base).slice(0, 40);
+    for (let i = 0; !row && i < 6; i++) {
+      const handle = i ? `${base}_${crypto.randomBytes(2).toString('hex')}` : base;
+      // the e-mail stays empty here when an unproven older account already holds it
+      const ins = await pool.query(
+        `INSERT INTO clips.users (handle, display_name, email, gdna_id)
+         SELECT $1, $2, CASE WHEN EXISTS (SELECT 1 FROM clips.users WHERE lower(email) = $3) THEN NULL ELSE $3 END, $4
+         ON CONFLICT DO NOTHING RETURNING id`, [handle, display, mail, id]);
+      row = ins.rows[0] || (await pool.query('SELECT id FROM clips.users WHERE gdna_id = $1', [id])).rows[0];
+    }
+  }
+  await pool.query('UPDATE clips.users SET gdna_id = $2, gdna_epoch = $3, password_hash = COALESCE($4, password_hash) WHERE id = $1',
+    [row.id, id, epoch, password ? hashPw(password) : null]);
+  return (await pool.query(`SELECT ${USER_COLS} FROM clips.users WHERE id = $1`, [row.id])).rows[0];
+}
+export const setPassword = (userId, password) => pool.query('UPDATE clips.users SET password_hash = $2 WHERE id = $1', [userId, hashPw(password)]);
+// One signing key for all instances, generated on first use.
+export async function serverKey() {
+  const fresh = crypto.generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' });
+  await pool.query("INSERT INTO clips.server_keys (name, pem) VALUES ('gdna-visitor', $1) ON CONFLICT (name) DO NOTHING", [fresh]);
+  return (await pool.query("SELECT pem FROM clips.server_keys WHERE name = 'gdna-visitor'")).rows[0].pem;
+}
+// What this person liked, saved or published: the only interest signal the suggestions use.
+export async function interestTexts(userId) {
+  const { rows } = await pool.query(
+    `SELECT concat_ws(' ', c.title, c.description, c.comment) AS text FROM clips.clips c WHERE c.id IN (
+       SELECT clip_id FROM clips.likes WHERE user_id = $1 UNION SELECT clip_id FROM clips.saves WHERE user_id = $1
+       UNION SELECT id FROM clips.clips WHERE user_id = $1) ORDER BY c.created_at DESC LIMIT 100`, [userId]);
+  return rows.map((r) => r.text);
+}
+export async function issueCode(userId, purpose) {
+  const code = crypto.randomBytes(32).toString('base64url');
+  await pool.query('DELETE FROM clips.sso_codes WHERE expires_at < now()');
+  await pool.query("INSERT INTO clips.sso_codes VALUES ($1,$2,$3, now() + interval '60 seconds')", [sha(code), userId, purpose]);
+  return code;
+}
+export async function redeemCode(code) {
+  const { rows } = await pool.query(
+    `DELETE FROM clips.sso_codes c USING clips.users u WHERE c.code_hash = $1 AND c.expires_at > now() AND u.id = c.user_id
+     RETURNING c.purpose, u.gdna_id AS "userId", u.gdna_epoch AS epoch`, [sha(String(code || ''))]);
+  return rows[0] || null;
+}
 export async function createSession(userId) {
   const token = crypto.randomBytes(32).toString('hex');
   await pool.query('INSERT INTO clips.sessions (token_hash, user_id) VALUES ($1,$2)', [sha(token), userId]);
@@ -370,6 +434,10 @@ export async function userBySession(token) {
   if (!pool || !/^[a-f0-9]{64}$/.test(token || '')) return null;
   const { rows } = await pool.query(`SELECT ${USER_COLS.split(', ').map((c) => 'u.' + c).join(', ')} FROM clips.sessions s JOIN clips.users u ON u.id = s.user_id WHERE s.token_hash = $1`, [sha(token)]);
   return rows[0] || null;
+}
+export async function sessionStartedAt(token) {
+  const { rows } = await pool.query('SELECT created_at FROM clips.sessions WHERE token_hash = $1', [sha(token || '')]);
+  return rows[0] ? +rows[0].created_at : 0;
 }
 export const endSession = (token) => pool.query('DELETE FROM clips.sessions WHERE token_hash = $1', [sha(token || '')]);
 export async function updateSettings(userId, s) {

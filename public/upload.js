@@ -54,6 +54,7 @@ const note = (id, t) => { $(id).textContent = t || ''; };
 const authFetch = async (url, opt) => {   // a 401 triggers one silent session refresh, never a login screen
   let r = await fetch(url, opt);
   if (r.status === 401 && window.__arena && window.__arena.refreshMe) { await window.__arena.refreshMe(); r = await fetch(url, opt); }
+  if (r.status === 401 && window.__arena) { await window.__arena.signIn(); r = await fetch(url, opt); }
   return r;
 };
 
@@ -118,7 +119,7 @@ function resetStudio(file) {
   st.file = file; st.fx = { eclairage: 0, couleur: 0, cartoon: false }; st.look = ZERO_LOOK(); st.filter = ''; st.cover = null; st.dur = 0; st.segs = []; st.aiAsked = false;
   st.aud.removeOriginal = false; st.aud.origVol = 100; st.aud.bus = { ...BUS }; st.aud.tracks = []; syncLive();
   result.innerHTML = ''; setProgress('', 0);
-  $('st-title').value = /^enregistrement-/.test(file.name) ? '' : guessTitle(file); $('st-tags').value = '';
+  $('st-title').value = /^enregistrement-/.test(file.name) ? '' : guessTitle(file); $('st-tags').value = window.__studioTags || '';
   document.querySelectorAll('#st-filters button').forEach((b) => b.classList.toggle('on', !b.dataset.f));
   document.querySelectorAll('[data-lk]').forEach((i) => { i.value = 0; $(`lk-${i.dataset.lk}-v`).textContent = '0'; });
   document.querySelectorAll('[data-bus]').forEach((i) => { i.value = BUS[i.dataset.bus]; $(`bus-${i.dataset.bus}-v`).textContent = BUS[i.dataset.bus] + '%'; });
@@ -475,12 +476,14 @@ async function uploadPoster(file, key) {
 
 /* ---------- direct-to-R2 upload: presigned PUT (<=10 MB) or resumable multipart ---------- */
 const api = async (path, body) => {
-  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 30000);
+  let ctl = new AbortController(); let t = setTimeout(() => ctl.abort(), 30000);
   try {
     const go = () => (body ? fetch('/api' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal }) : fetch('/api' + path, { signal: ctl.signal }));
     let r = await go();
     // an expired token is refreshed silently and the call is retried once: publishing never asks the user to log in again
     if (r.status === 401 && window.__arena && window.__arena.refreshMe) { await window.__arena.refreshMe(); r = await go(); }
+    // the session is really gone: sign in over the studio (the file and the upload stay) and carry on
+    if (r.status === 401 && window.__arena) { clearTimeout(t); await window.__arena.signIn().catch(() => { throw Object.assign(new Error('Connexion requise'), { status: 401 }); }); ctl = new AbortController(); t = setTimeout(() => ctl.abort(), 30000); r = await go(); }
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { const e = new Error(j.error || 'API ' + r.status); e.status = r.status; throw e; }
     return j;

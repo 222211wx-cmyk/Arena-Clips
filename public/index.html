@@ -13,6 +13,7 @@
 <meta name="arena-base" content="{{CANONICAL_URL}}">
 <meta name="arena-site" content="{{SITE_URL}}">
 <meta name="arena-brand" content="{{BRAND_NAME}}">
+<meta name="arena-gdna" content="{{GDNA_URL}}">
 <script src="https://cdn.tailwindcss.com"></script>
 <script>tailwind.config={theme:{extend:{colors:{gold:'#FFD700'}}}}</script>
 <script src="https://unpkg.com/lucide@latest"></script>
@@ -295,6 +296,7 @@
     <video id="pc-v" controls playsinline loop class="block w-full bg-black" style="height:calc(100% - 44px)"></video>
   </div>
 </div>
+<script defer src="/auth.js?v={{BUILD_ID}}"></script>
 <script defer src="/app.js?v={{BUILD_ID}}"></script>
 <script type="module" src="/upload.js?v={{BUILD_ID}}"></script>
 <!-- ربط Arena-Clips بالوحش - Qaisypro-uploader -->
@@ -305,6 +307,7 @@
 </script>                                                  
 <style>
 #mini-bar{position:fixed;bottom:72px;left:56px;right:56px;display:flex;justify-content:center;gap:8px;z-index:9999}
+body:has(#modal:not([hidden])) #mini-bar,body:has(#up-sheet:not([hidden])) #mini-bar{display:none}
 #mini-bar button{border:1px solid #333;background:#111;color:#fff;padding:8px 14px;border-radius:20px;font-weight:700;font-size:13px}
 #gdna-frame{position:fixed;inset:0;background:#fff;z-index:9998;display:none}
 #gdna-frame iframe{width:100%;height:100%;border:none}
