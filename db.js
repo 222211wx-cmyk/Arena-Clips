@@ -134,6 +134,7 @@ CREATE TABLE IF NOT EXISTS clips.sso_codes (
   purpose text NOT NULL,
   expires_at timestamptz NOT NULL
 );
+CREATE TABLE IF NOT EXISTS clips.server_keys (name text PRIMARY KEY, pem text NOT NULL);
 CREATE TABLE IF NOT EXISTS clips.media (
   id bigserial PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES clips.users(id) ON DELETE CASCADE,
@@ -398,6 +399,20 @@ export async function linkGdna({ id, epoch, email, name, username }, password) {
   return (await pool.query(`SELECT ${USER_COLS} FROM clips.users WHERE id = $1`, [row.id])).rows[0];
 }
 export const setPassword = (userId, password) => pool.query('UPDATE clips.users SET password_hash = $2 WHERE id = $1', [userId, hashPw(password)]);
+// One signing key for all instances, generated on first use.
+export async function serverKey() {
+  const fresh = crypto.generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' });
+  await pool.query("INSERT INTO clips.server_keys (name, pem) VALUES ('gdna-visitor', $1) ON CONFLICT (name) DO NOTHING", [fresh]);
+  return (await pool.query("SELECT pem FROM clips.server_keys WHERE name = 'gdna-visitor'")).rows[0].pem;
+}
+// What this person liked, saved or published: the only interest signal the suggestions use.
+export async function interestTexts(userId) {
+  const { rows } = await pool.query(
+    `SELECT concat_ws(' ', c.title, c.description, c.comment) AS text FROM clips.clips c WHERE c.id IN (
+       SELECT clip_id FROM clips.likes WHERE user_id = $1 UNION SELECT clip_id FROM clips.saves WHERE user_id = $1
+       UNION SELECT id FROM clips.clips WHERE user_id = $1) ORDER BY c.created_at DESC LIMIT 100`, [userId]);
+  return rows.map((r) => r.text);
+}
 export async function issueCode(userId, purpose) {
   const code = crypto.randomBytes(32).toString('base64url');
   await pool.query('DELETE FROM clips.sso_codes WHERE expires_at < now()');

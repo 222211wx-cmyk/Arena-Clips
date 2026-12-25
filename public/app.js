@@ -1315,6 +1315,19 @@
     var s = H_SECTIONS.find(function (x) { return x[0] === m[1]; });
     return '#hassania' + (s ? '_' + s[0] + (s[3] && m[2] ? '_' + m[2] : '') : '');
   }
+  // A suggestion from GDNA Arena. It opens there in a new tab, already signed in (/api/sso/pull); this page stays.
+  function suggestion(x) {
+    var path = x.kind === 'event' ? '/events' : '/social?post=' + encodeURIComponent(x.id);
+    var src = x.mediaUrl ? (x.mediaUrl.charAt(0) === '/' ? GDNA + x.mediaUrl : x.mediaUrl) : '';
+    var media = !/^https?:/.test(src) ? '' : /\.(mp4|webm|mov)(\?|$)/i.test(src) || x.mediaType === 'video'
+      ? '<video src="' + esc(src) + '#t=0.1" muted playsinline preload="metadata" class="h-44 w-full bg-black object-cover"></video>'
+      : '<img src="' + esc(src) + '" alt="" loading="lazy" onerror="this.remove()" class="h-44 w-full object-cover">';
+    var title = x.kind === 'event' ? x.title : x.content || 'Publication de ' + x.username;
+    var sub = x.kind === 'event' ? [String(x.eventDate).slice(0, 10).split('-').reverse().join('/'), x.location].filter(Boolean).join(' · ') : x.username;
+    return '<a data-suggestion href="' + esc(GDNA + '/api/sso/pull?next=' + encodeURIComponent(path)) + '" target="_blank" rel="noopener" class="col-span-3 block overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900">' + media +
+      '<div class="p-3"><div class="text-[10px] font-bold uppercase tracking-wider text-neutral-400">Suggestion · ' + (x.kind === 'event' ? 'Événement' : 'Publication') + '</div><div class="line-clamp-2 text-sm font-bold text-white" data-notr>' + esc(title) + '</div><div class="truncate text-xs text-neutral-400" data-notr>' + esc(sub) + '</div></div></a>';
+  }
+  var justPublished = '';
   function hassaniaPage(section, cat) {
     var s = H_SECTIONS.find(function (x) { return x[0] === section; });
     var c = s && s[3] && s[3].find(function (x) { return x[0] === cat; });
@@ -1324,16 +1337,20 @@
     setPage('<div class="mb-3 flex items-center justify-between gap-2"><h1 class="text-lg font-extrabold" data-notr>Hassania Agadir</h1><button id="h-copy" class="' + btn2 + ' !px-3 !py-2 !text-xs">Copier le lien</button></div>' +
       '<div class="mb-3 flex flex-wrap items-center gap-2">' + (me
         ? '<span class="min-w-0 flex-1 truncate text-sm text-neutral-300" data-notr>' + esc(me.name) + '</span><button id="h-me" class="' + btn2 + ' !px-3 !py-2 !text-xs">Profil</button><button id="h-out" class="' + btn2 + ' !px-3 !py-2 !text-xs">Se déconnecter</button>'
-        : '<button id="h-in" class="' + btn + ' flex-1">Se connecter</button><button id="h-up" class="' + btn2 + ' flex-1">Créer un compte</button>') + '</div>' +
+        : '<button id="h-in" class="' + btn + ' w-full">Se connecter / S\'inscrire</button>') + '</div>' +
       '<nav class="mb-3 grid grid-cols-4 gap-2">' + H_SECTIONS.map(function (x) { var on = s && s[0] === x[0]; return '<button data-h="/hassania-agadir/' + x[0] + '" aria-pressed="' + !!on + '" class="flex min-w-0 flex-col items-center gap-1 rounded-2xl px-1 py-3 text-[11px] font-bold ' + (on ? 'bg-gold text-black' : 'bg-neutral-900') + '"><i data-lucide="' + x[2] + '" class="h-6 w-6"></i><span class="max-w-full truncate">' + x[1] + '</span></button>'; }).join('') + '</nav>' +
       (s && s[3] ? '<div class="mb-3 flex gap-2 overflow-x-auto">' + chip('/hassania-agadir/' + s[0], 'Tous', !c) + s[3].map(function (x) { return chip('/hassania-agadir/' + s[0] + '/' + x[0], x[1], c === x); }).join('') + '</div>' : '') +
       '<div class="mb-3 flex items-center justify-between gap-2"><h2 class="text-base font-bold">' + (s ? s[1] + (c ? ' · ' + c[1] : '') : 'Toutes les publications') + '</h2><button id="h-pub" class="' + btn + ' !px-4 !py-2">Importer</button></div>' +
+      (justPublished && me ? '<div class="mb-3 flex items-center justify-between gap-2 rounded-xl bg-neutral-900 p-3"><span class="text-sm font-bold text-white">Clip publié ✓</span><button id="h-link" class="' + btn2 + ' !px-3 !py-2 !text-xs">Copier le lien du clip</button></div>' : '') +
       '<div id="h-list" class="text-sm text-neutral-400">Chargement…</div>');
+    if ($('h-link')) $('h-link').onclick = function () { var b = this; copyText(location.origin + '/c/' + encodeURIComponent(justPublished)).then(function () { b.textContent = 'Lien copié ✓'; }); };
     page.querySelectorAll('[data-h]').forEach(function (b) { b.onclick = function () { nav(b.dataset.h); }; });
     $('h-copy').onclick = function () { var b = this; copyText(location.origin + '/hassania-agadir').then(function () { b.textContent = 'Lien copié ✓'; }); };
     $('h-pub').onclick = function () { openUpload(); };
     if (me) { $('h-me').onclick = function () { nav('/profile'); }; $('h-out').onclick = logout; }
-    else { $('h-in').onclick = function () { askAuth('login-choice'); }; $('h-up').onclick = function () { askAuth('signup'); }; }
+    else $('h-in').onclick = function () { askAuth('login-choice'); };
+    // the main list and Vidéo also carry a few suggestions, placed after clips, never first when there are clips
+    var suggested = me && (!s || s[0] === 'video') ? fetch('/api/discover').then(function (r) { return r.ok ? r.json() : { items: [] }; }).then(function (r) { return r.items; }).catch(function () { return []; }) : Promise.resolve([]);
     var found = [], list = $('h-list'), wanted = tag;
     (function load(before) {
       fetch('/api/clips?limit=30&q=' + encodeURIComponent(wanted) + (before ? '&before=' + encodeURIComponent(before) : ''), { cache: 'no-store' })
@@ -1341,9 +1358,14 @@
           if (!list.isConnected) return;
           found = found.concat(r.clips.filter(function (x) { return x.tags.some(function (t) { return t === wanted || t.indexOf(wanted + '_') === 0; }); }));
           if (!found.length && r.next) return load(r.next);
-          list.innerHTML = (found.length ? '<div class="grid grid-cols-3 gap-2">' + found.map(tile).join('') + '</div>' : 'Aucune publication pour le moment.') + (r.next ? '<button id="h-more" class="' + btn2 + ' mt-3 w-full">Voir plus</button>' : '');
+          suggested.then(function (extra) {
+          if (!list.isConnected) return;
+          var cells = found.map(tile);
+          extra.forEach(function (x, i) { cells.splice(Math.min(3 + i * 7, cells.length), 0, suggestion(x)); });
+          list.innerHTML = (cells.length ? '<div class="grid grid-cols-3 gap-2">' + cells.join('') + '</div>' : '') + (found.length ? '' : '<p class="mt-2">Aucune publication pour le moment.</p>') + (r.next ? '<button id="h-more" class="' + btn2 + ' mt-3 w-full">Voir plus</button>' : '');
           bindClips(list, found); icons();
           if ($('h-more')) $('h-more').onclick = function () { this.disabled = true; load(r.next); };
+          });
         }).catch(function () { if (list.isConnected) list.textContent = 'Chargement impossible. Vérifiez votre connexion.'; });
     })();
   }
@@ -1422,6 +1444,8 @@
     signIn: function () { return new Promise(function (ok, ko) { tokSet(''); me = null; askAuth('login-choice', ok, ko); }); },
     published: function (c) {
       addClips([c], true); feedI = 0;
+      // published from Hassania: stay there, with the link to the new clip
+      if (/^\/hassania-agadir/.test(PATHN())) { justPublished = c.id; return nav(PATHN(), { replace: true }); }
       if (ov) nav('/', { replace: true });                 // the studio sheet was open: drop it and show the clip
       else { toast('Clip publié'); if (PATHN() === '/') { L = feedClips; idx = 0; shownId = null; show(0); } }
     },

@@ -17,6 +17,8 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { firstRefusal, refuseTitle, refuseUsername } from './moderate.js';
 import * as db from './db.js';
 import * as gdna from './gdna.js';
+import { rank, allowance } from './discover.js';
+import { clientIp } from './client-ip.js';
 import { dbConfigured, migrate, getDefaultUserId, feed as dbFeed, clipById, upsertClip, knownKeys } from './db.js';
 
 // One build id per deployment: injected in the HTML and in asset URLs (?v=) so a new deploy is never mixed with an old cache.
@@ -124,6 +126,11 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: '4mb' }));
+app.use((req, res, next) => {
+  Object.defineProperty(req, 'ip', { value: clientIp(req), configurable: true });
+  gdna.visitor.run(req.ip, next);
+});
+gdna.useKeyStore(db.serverKey);
 
 // Music playlist + AI (work without R2)
 app.get('/api/music', (req, res) => res.json({ tracks: searchMusic(String(req.query.q || '')) }));
@@ -313,13 +320,30 @@ const presentAll = async (req, rows) => {
 };
 const needDb = (req, res, next) => dbConfigured ? next() : res.status(503).json({ error: 'Base de données non configurée (DATABASE_URL)' });
 
-// tiny in-memory throttle for login/signup (per IP, 20 tries / 10 min)
-const tries = new Map();
-const throttle = (req, res, next) => {
-  const k = req.ip, now = Date.now(), t = (tries.get(k) || []).filter((x) => now - x < 600000);
-  if (t.length >= 20) return res.status(429).json({ error: 'Trop de tentatives, réessayez dans quelques minutes' });
-  t.push(now); tries.set(k, t); next();
+// In-memory throttle for sign-in routes. Many people share one IP (carrier networks, a stadium Wi-Fi), so only
+// FAILED attempts count tightly, per IP + account; the per-IP ceiling on all requests is deliberately high.
+const limiter = (windowMs, limit) => {
+  const hits = new Map();
+  return (k) => {
+    const now = Date.now(), t = (hits.get(k) || []).filter((x) => now - x < windowMs);
+    hits.set(k, t);
+    if (t.length >= limit) return null;
+    const mark = now + Math.random() / 1000; t.push(mark);
+    return () => { const i = t.indexOf(mark); if (i >= 0) t.splice(i, 1); };
+  };
 };
+const tooMany = (res) => res.status(429).json({ error: 'Trop de tentatives, réessayez dans quelques minutes', code: 'TOO_MANY_ATTEMPTS' });
+const perIp = limiter(5 * 60000, 600), failed = limiter(15 * 60000, 20);
+const throttle = (req, res, next) => {
+  if (!perIp(req.ip)) return tooMany(res);
+  const b = req.body || {}, who = String(b.email ?? b.challengeId ?? b.resetToken ?? req.user?.id ?? '').trim().toLowerCase().slice(0, 120);
+  const forget = failed(`${req.ip}|${who}`);
+  if (!forget) return tooMany(res);
+  res.on('finish', () => { if (res.statusCode < 400) forget(); });
+  next();
+};
+const strictPerIp = limiter(10 * 60000, 20);
+const strictThrottle = (req, res, next) => strictPerIp(req.ip) ? next() : tooMany(res);
 
 const auth = express.Router();
 auth.use(needDb);
@@ -425,6 +449,7 @@ sso.get('/callback', wrap(async (req, res) => {
   }
   res.redirect(303, dest);
 }));
+sso.get('/public-key', wrap(async (req, res) => res.json({ key: await gdna.publicKey() })));
 // GDNA redeems a code we issued (server to server). Single use.
 sso.post('/redeem', wrap(async (req, res) => { const who = await db.redeemCode(req.body?.code); return who ? res.json(who) : res.status(400).json({ error: 'CODE_INVALID' }); }));
 // The user logged out on GDNA: end this browser's session here too, then go back.
@@ -682,7 +707,7 @@ social.get('/notifications', needUser, wrap(async (req, res) => {
   if (!req.user.notifications) return res.json({ items: [], fresh: 0, off: true });
   res.json(await db.notificationFeed(req.user.id, types, pr.notif_seen));
 }));
-social.post('/support', throttle, wrap(async (req, res) => {
+social.post('/support', strictThrottle, wrap(async (req, res) => {
   const kind = req.body?.kind === 'bug' ? 'bug' : 'contact', message = String(req.body?.message || '').trim().slice(0, 2000), contact = String(req.body?.contact || '').trim().slice(0, 200);
   if (message.length < 5) return res.status(400).json({ error: 'Décrivez votre message en quelques mots' });
   await db.addSupport(req.user?.id || null, kind, message, contact);
@@ -774,6 +799,20 @@ api.get('/clips/:id/download', wrap(async (req, res) => {
     ResponseContentDisposition: `attachment; filename="${key.slice(6)}"`,
   }), { expiresIn: 300 });
   res.set('Cache-Control', 'no-store').redirect(302, url);
+}));
+
+// GDNA Arena posts and events to suggest inside the Hassania feed (see discover.js). Signed-in visitors only.
+let discovery = { at: 0, data: { posts: [], events: [] } };
+api.get('/discover', needDb, wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!req.user || !gdna.GDNA) return res.json({ items: [] });
+  if (Date.now() - discovery.at > 5 * 60000) {
+    discovery.at = Date.now();
+    const r = await gdna.call('/api/discover');
+    if (r.status === 200) discovery.data = r.data;
+  }
+  const texts = await db.interestTexts(req.user.id);
+  res.json({ items: rank(discovery.data, texts).slice(0, allowance(texts.length)) });
 }));
 
 // The feed: straight from the database, newest first, keyset-paginated (?limit=&before=).

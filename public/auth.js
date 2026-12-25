@@ -62,8 +62,7 @@
         : '<p class="text-sm text-neutral-400">Comment voulez-vous recevoir votre code ?</p>' + channels.map(function (c, i) { return '<button type="button" data-ch="' + i + '" class="' + LINE + '">' + ({ sms: 'SMS', whatsapp: 'WhatsApp', email: 'E-mail' }[c.channel] || '') + ' <span class="text-neutral-400" data-notr></span></button>'; }).join('');
       el.innerHTML = '<div class="mx-auto flex min-h-full w-full max-w-md flex-col justify-center gap-4 px-4 py-6">' +
         '<div class="flex items-center justify-between"><button type="button" id="auth-back" class="h-10 rounded-full border border-[#3a3118] px-4 text-sm' + (back ? '' : ' invisible') + '">‹ Retour</button><button type="button" id="auth-x" aria-label="Fermer" class="h-10 w-10 rounded-full border border-[#3a3118]">✕</button></div>' +
-        '<h1 class="text-center text-2xl font-black uppercase tracking-[0.15em]" data-notr style="background:linear-gradient(135deg,#C9A84C,#FFE066 40%,#C9A84C 60%,#A67C2E);-webkit-background-clip:text;background-clip:text;color:transparent">ARENA QAISYPRO</h1>' +
-        '<p class="rounded-md border border-[#3a3118] bg-[#14110a] p-3 text-center text-xs text-neutral-300">Un seul compte pour Arena-Clips et GDNA Arena.</p>' +
+        '<h1 class="text-center text-2xl font-black uppercase tracking-[0.15em]" data-notr style="background:linear-gradient(135deg,#C9A84C,#FFE066 40%,#C9A84C 60%,#A67C2E);-webkit-background-clip:text;background-clip:text;color:transparent">' + (o.source === 'hassania-agadir' ? 'HASSANIA AGADIR' : 'ARENA QAISYPRO') + '</h1>' +
         '<div class="space-y-4 rounded-2xl border border-[#2a2412] bg-[#070707] p-6"><h2 class="text-xl font-bold">' + title + '</h2>' +
         '<p id="auth-note" role="status" class="rounded-md bg-[#2a2412] p-2 text-sm' + (notice ? '' : ' hidden') + '">' + (notice || '') + '</p>' +
         '<p id="auth-err" role="alert" class="min-h-[20px] text-sm text-red-400"></p>' + body + '</div></div>';
