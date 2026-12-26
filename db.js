@@ -233,7 +233,7 @@ export async function migrate() {
 export const getDefaultUserId = () => defaultUserId;
 
 const COLS = `c.id, c.key, c.poster_key, c.v720_key, c.v360_key, c.title, c.description, c.comment, c.music_id, c.music_name, c.music_artist,
-  c.enhancement, c.privacy, c.team_slug, c.views, c.allow_download, c.trim_start, c.trim_end, c.accessories, c.overlay_text, c.fx_filter, c.watermark, c.created_at, u.id AS author_id, u.handle, u.display_name, u.avatar_key,
+  c.enhancement, c.privacy, c.team_slug, c.category, c.is_official, c.views, c.allow_download, c.trim_start, c.trim_end, c.accessories, c.overlay_text, c.fx_filter, c.watermark, c.created_at, u.id AS author_id, u.handle, u.display_name, u.avatar_key,
   (SELECT count(*)::int FROM clips.likes l WHERE l.clip_id = c.id) AS likes,
   (SELECT count(*)::int FROM clips.comments m WHERE m.clip_id = c.id) AS comments,
   (SELECT count(*)::int FROM clips.saves s WHERE s.clip_id = c.id) AS saves,
@@ -270,9 +270,45 @@ export async function followTeam(userId, slug, on) {
   return teamStats(slug, userId);
 }
 
+const TEAM_COLS = 'slug, name, type, primary_color, secondary_color, logo_url, categories, is_active';
+export async function getTeam(slug) {
+  const { rows } = await pool.query(`SELECT ${TEAM_COLS} FROM clips.teams WHERE slug = $1 AND is_active`, [slug]);
+  return rows[0] || null;
+}
+export async function teamKeyHash(slug) {
+  const { rows } = await pool.query('SELECT admin_key FROM clips.teams WHERE slug = $1 AND is_active', [slug]);
+  return rows[0]?.admin_key || null;
+}
+export async function adminTeams() {
+  const { rows } = await pool.query(
+    `SELECT ${TEAM_COLS}, admin_key IS NOT NULL AS has_key,
+       (SELECT count(*)::int FROM clips.clips c WHERE c.team_slug = t.slug) AS clips_count,
+       (SELECT coalesce(sum(views), 0)::float8 FROM clips.clips c WHERE c.team_slug = t.slug) AS views_count
+     FROM clips.teams t ORDER BY created_at DESC`);
+  return rows;
+}
+// keyHash null = keep the current key.
+export async function saveTeam(t, keyHash) {
+  const { rows } = await pool.query(
+    `INSERT INTO clips.teams (slug, name, type, primary_color, secondary_color, logo_url, categories, is_active, admin_key)
+     VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9)
+     ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, type = EXCLUDED.type, primary_color = EXCLUDED.primary_color,
+       secondary_color = EXCLUDED.secondary_color, logo_url = EXCLUDED.logo_url, categories = EXCLUDED.categories,
+       is_active = EXCLUDED.is_active, admin_key = COALESCE(EXCLUDED.admin_key, clips.teams.admin_key)
+     RETURNING ${TEAM_COLS}`,
+    [t.slug, t.name, t.type, t.primary_color, t.secondary_color, t.logo_url, JSON.stringify(t.categories), t.is_active, keyHash]);
+  return rows[0];
+}
+// Official = the team key AND the clip's own uploader, public clips only.
+export async function setOfficial(userId, id, slug, category) {
+  const { rowCount } = await pool.query(
+    "UPDATE clips.clips SET team_slug = $3, category = $4, is_official = true WHERE id = $1 AND user_id = $2 AND privacy = 'public'", [id, userId, slug, category]);
+  return rowCount > 0;
+}
+
 // Only the owner decides whether a clip is on the team page.
 export async function setClipTeam(userId, id, on) {
-  const { rowCount } = await pool.query('UPDATE clips.clips SET team_slug = $3 WHERE id = $1 AND user_id = $2', [id, userId, on ? 'hassania' : '']);
+  const { rowCount } = await pool.query('UPDATE clips.clips SET team_slug = $3, is_official = false, category = NULL WHERE id = $1 AND user_id = $2', [id, userId, on ? 'hassania' : '']);
   return rowCount > 0;
 }
 
@@ -330,7 +366,7 @@ export async function setMediaPrivacy(userId, id, privacy) {
 
 // Newest first; keyset pagination on (created_at, id) so pages never overlap or repeat.
 // q: every word must appear in title + caption + comment + tags + creator name/handle (accent-insensitive).
-export async function feed({ limit = 10, before, q, authorHandle, team, viewerId } = {}) {
+export async function feed({ limit = 10, before, q, authorHandle, team, category, viewerId } = {}) {
   const args = [Math.min(Math.max(limit, 1), 30) + 1];
   const conds = [];
   if (before) {
@@ -344,6 +380,7 @@ export async function feed({ limit = 10, before, q, authorHandle, team, viewerId
     conds.push(`clips.norm(c.title || ' ' || c.description || ' ' || c.comment || ' ' || c.tags || ' ' || u.handle || ' ' || u.display_name) LIKE $${args.length}`);
   }
   if (team) conds.push(inTeam(team, args));
+  if (category) { args.push(category); conds.push(`c.category = $${args.length}`); }
   args.push(viewerId || null); conds.push(visible(args.length));
   const where = conds.length ? 'WHERE ' + conds.join(' AND ') : '';
   const { rows } = await pool.query(
