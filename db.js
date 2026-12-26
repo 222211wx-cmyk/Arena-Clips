@@ -233,7 +233,7 @@ export async function migrate() {
 export const getDefaultUserId = () => defaultUserId;
 
 const COLS = `c.id, c.key, c.poster_key, c.v720_key, c.v360_key, c.title, c.description, c.comment, c.music_id, c.music_name, c.music_artist,
-  c.enhancement, c.privacy, c.views, c.allow_download, c.trim_start, c.trim_end, c.accessories, c.overlay_text, c.fx_filter, c.watermark, c.created_at, u.id AS author_id, u.handle, u.display_name, u.avatar_key,
+  c.enhancement, c.privacy, c.team_slug, c.views, c.allow_download, c.trim_start, c.trim_end, c.accessories, c.overlay_text, c.fx_filter, c.watermark, c.created_at, u.id AS author_id, u.handle, u.display_name, u.avatar_key,
   (SELECT count(*)::int FROM clips.likes l WHERE l.clip_id = c.id) AS likes,
   (SELECT count(*)::int FROM clips.comments m WHERE m.clip_id = c.id) AS comments,
   (SELECT count(*)::int FROM clips.saves s WHERE s.clip_id = c.id) AS saves,
@@ -251,7 +251,7 @@ const TEAM_HANDLES = { hassania: process.env.HASSANIA_HANDLE || null };
 const inTeam = (slug, args) => {
   args.push(slug); const s = `c.team_slug = $${args.length}`;
   if (!TEAM_HANDLES[slug]) return s;
-  args.push(TEAM_HANDLES[slug]); return `(${s} OR u.handle = $${args.length})`;
+  args.push(TEAM_HANDLES[slug]); return `(${s} OR (u.handle = $${args.length} AND c.team_slug IS DISTINCT FROM ''))`;
 };
 async function backfillTeams() {
   const { rows } = await pool.query("SELECT id, tags FROM clips.clips WHERE team_slug IS NULL AND tags <> ''");
@@ -268,6 +268,12 @@ export async function teamStats(slug, viewerId) {
 export async function followTeam(userId, slug, on) {
   await pool.query(on ? 'INSERT INTO clips.team_follows (user_id, team_slug) VALUES ($1,$2) ON CONFLICT DO NOTHING' : 'DELETE FROM clips.team_follows WHERE user_id = $1 AND team_slug = $2', [userId, slug]);
   return teamStats(slug, userId);
+}
+
+// Only the owner decides whether a clip is on the team page.
+export async function setClipTeam(userId, id, on) {
+  const { rowCount } = await pool.query('UPDATE clips.clips SET team_slug = $3 WHERE id = $1 AND user_id = $2', [id, userId, on ? 'hassania' : '']);
+  return rowCount > 0;
 }
 
 // Who may see a clip (alias c = clips, u = its author), for the viewer in parameter $n:
@@ -387,7 +393,7 @@ export async function upsertClip(c) {
        title = EXCLUDED.title, description = EXCLUDED.description, comment = EXCLUDED.comment,
        music_id = EXCLUDED.music_id, music_name = EXCLUDED.music_name, music_artist = EXCLUDED.music_artist,
        enhancement = EXCLUDED.enhancement, tags = EXCLUDED.tags, privacy = EXCLUDED.privacy,
-       team_slug = COALESCE(EXCLUDED.team_slug, clips.clips.team_slug)
+       team_slug = CASE WHEN clips.clips.team_slug = '' THEN '' ELSE COALESCE(EXCLUDED.team_slug, clips.clips.team_slug) END
        WHERE clips.clips.user_id = EXCLUDED.user_id`,
     [c.id, c.userId, c.key, c.posterKey || null, c.title, c.description, c.comment, c.musicId, c.musicName, c.musicArtist, JSON.stringify(c.enhancement || {}), c.createdAt || null, tags, c.v720Key || null, c.v360Key || null, c.privacy || 'public', c.teamSlug || teamOf(tags)]);
   if (r.rowCount === 0) return null;
