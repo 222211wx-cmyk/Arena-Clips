@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>إدارة الفرق — Arena Clips</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#0a0a0a;color:#fff;font-family:system-ui,sans-serif;font-size:16px}
+  main{max-width:560px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+  h1{font-size:20px;margin:4px 0}
+  [hidden]{display:none!important}
+  form,#app,#list{display:flex;flex-direction:column;gap:12px}
+  label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:#aaa;font-weight:700}
+  input,textarea{width:100%;min-height:48px;border-radius:12px;border:1px solid #333;background:#1a1a1a;color:#fff;padding:10px 12px;font:inherit}
+  input[type=color]{padding:4px}
+  input[type=checkbox]{width:24px;min-height:24px}
+  .row{display:flex;gap:10px}.row>*{flex:1;min-width:0}
+  .check{flex-direction:row;align-items:center;font-size:15px;color:#fff}
+  button{min-height:48px;border-radius:999px;border:1px solid #444;background:#222;color:#fff;font:inherit;font-weight:800;cursor:pointer}
+  button.main{background:#facc15;color:#000;border:none}
+  button:disabled{opacity:.5}
+  .team{border:1px solid #262626;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px}
+  .muted{color:#999;font-size:13px;margin:0}
+  #msg{min-height:20px;color:#fca5a5;margin:0}
+  #newkey{border:1px solid #facc15;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px}
+  #newkey code{direction:ltr;word-break:break-all;user-select:all}
+</style>
+</head>
+<body>
+<main>
+  <h1>إدارة الفرق والجمعيات</h1>
+  <p id="msg" role="status"></p>
+
+  <form id="login">
+    <label>مفتاح الإدارة (MASTER_ADMIN_KEY)<input id="key" type="password" autocomplete="off" dir="ltr" required></label>
+    <button class="main">دخول</button>
+  </form>
+
+  <div id="app" hidden>
+    <div id="newkey" hidden>
+      <strong>مفتاح الفريق الجديد. يظهر مرة واحدة، انسخه الآن.</strong>
+      <code></code>
+      <button type="button" id="copy">نسخ المفتاح</button>
+    </div>
+    <div id="list"></div>
+    <button type="button" class="main" id="add">+ فريق جديد</button>
+    <button type="button" id="out">خروج</button>
+  </div>
+
+  <form id="edit" hidden>
+    <h1 id="edit-title"></h1>
+    <label>الرابط المختصر (حروف لاتينية صغيرة وأرقام و -)<input id="slug" dir="ltr" pattern="[a-z0-9\-]{1,40}" maxlength="40" required></label>
+    <label>الاسم<input id="name" minlength="2" maxlength="80" required></label>
+    <div class="row">
+      <label>اللون الأساسي<input id="c1" type="color"></label>
+      <label>اللون الثانوي<input id="c2" type="color"></label>
+    </div>
+    <label>رابط الشعار (https)<input id="logo" type="url" dir="ltr" pattern="https://.*" maxlength="500"></label>
+    <label>التصنيفات (تصنيف في كل سطر)<textarea id="cats" rows="4"></textarea></label>
+    <label class="check"><input id="active" type="checkbox">الفريق مفعل</label>
+    <label class="check" id="rotate-row"><input id="rotate" type="checkbox">توليد مفتاح جديد (القديم يتوقف)</label>
+    <p class="muted" id="env-note">مفتاح الحسنية يأتي من المتغير HASSANIA_ADMIN_KEY في Railway.</p>
+    <p class="muted">الصفحة العامة موجودة حاليا للحسنية فقط، ولا تعرض بعد الألوان أو الشعار المحفوظين هنا.</p>
+    <button class="main">حفظ</button>
+    <button type="button" id="cancel">إلغاء</button>
+  </form>
+</main>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var key = '', editing = null;
+  function say(t) { $('msg').textContent = t || ''; }
+  function show(id) { ['login', 'app', 'edit'].forEach(function (x) { $(x).hidden = x !== id; }); }
+  function el(tag, text, cls) { var n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; }
+  function api(method, body) {
+    return fetch('/api/admin/teams', { method: method, headers: { 'x-master-key': key, 'content-type': 'application/json' }, body: body && JSON.stringify(body) })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (r.ok) return j;
+          if (r.status === 403) { logout(); throw new Error('مفتاح الإدارة غير صحيح'); }
+          if (r.status === 429) throw new Error('محاولات كثيرة، انتظر 15 دقيقة');
+          throw new Error(r.status === 400 ? 'تحقق من الخانات ثم أعد المحاولة' : 'تعذر الاتصال بالخادم (' + r.status + ')');
+        });
+      });
+  }
+  function load() {
+    return api('GET').then(function (r) {
+      var list = $('list'); list.textContent = '';
+      r.teams.forEach(function (t) {
+        var card = el('div', undefined, 'team'), b = el('button', 'تعديل');
+        b.type = 'button'; b.onclick = function () { open(t); };
+        var info = el('p', undefined, 'muted');
+        info.append(el('bdi', t.slug), ' · المقاطع: ' + t.clips_count + ' · المشاهدات: ' + t.views_count + ' · ' + (t.is_active ? 'مفعل' : 'متوقف'));
+        card.append(el('strong', t.name), info, b);
+        list.appendChild(card);
+      });
+      say(''); show('app');
+    });
+  }
+  function logout() { key = ''; try { sessionStorage.removeItem('master'); } catch (e) {} $('newkey').hidden = true; $('list').textContent = ''; show('login'); }
+  function open(t) {
+    editing = t; say(''); $('newkey').hidden = true;
+    $('edit-title').textContent = t ? 'تعديل الفريق' : 'فريق جديد';
+    $('slug').value = t ? t.slug : ''; $('slug').readOnly = !!t;
+    $('name').value = t ? t.name : '';
+    $('c1').value = t ? t.primary_color : '#e11d48'; $('c2').value = t ? t.secondary_color : '#ffffff';
+    $('logo').value = t ? t.logo_url : '';
+    $('cats').value = (t ? t.categories : ['عام']).join('\n');
+    $('active').checked = t ? t.is_active : true;
+    var hassania = !!t && t.slug === 'hassania';
+    $('rotate').checked = false; $('rotate-row').hidden = !t || hassania; $('env-note').hidden = !hassania;
+    show('edit'); window.scrollTo(0, 0);
+  }
+  $('login').onsubmit = function (e) {
+    e.preventDefault(); key = $('key').value.trim(); $('key').value = ''; say('...');
+    load().then(function () { try { sessionStorage.setItem('master', key); } catch (x) {} }).catch(function (x) { say(x.message); });
+  };
+  $('edit').onsubmit = function (e) {
+    e.preventDefault();
+    var slug = $('slug').value.trim();
+    if (!editing && [].some.call($('list').querySelectorAll('.team p'), function (p) { return p.textContent.split(' · ')[0] === slug; })) return say('هذا الرابط مستعمل لفريق آخر');
+    var body = {
+      slug: slug, name: $('name').value.trim(), type: editing ? editing.type : 'team',
+      primary_color: $('c1').value, secondary_color: $('c2').value, logo_url: $('logo').value.trim(),
+      categories: $('cats').value.split('\n').map(function (c) { return c.trim(); }).filter(Boolean), is_active: $('active').checked
+    };
+    var fresh = '';
+    if ($('rotate').checked) {
+      fresh = Array.from(crypto.getRandomValues(new Uint8Array(24)), function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+      body.admin_key = fresh;
+    }
+    var save = e.submitter; save.disabled = true;
+    api('POST', body).then(function (r) {
+      var k = r.admin_key || fresh;
+      return load().then(function () { if (k) { $('newkey').querySelector('code').textContent = k; $('newkey').hidden = false; window.scrollTo(0, 0); } });
+    }).catch(function (x) { say(x.message); }).then(function () { save.disabled = false; });
+  };
+  $('copy').onclick = function () { var b = this; navigator.clipboard.writeText($('newkey').querySelector('code').textContent).then(function () { b.textContent = 'تم النسخ'; }, function () { say('حدد المفتاح وانسخه يدويا'); }); };
+  $('add').onclick = function () { open(null); };
+  $('cancel').onclick = function () { say(''); show('app'); };
+  $('out').onclick = logout;
+  try { key = sessionStorage.getItem('master') || ''; } catch (e) {}
+  if (key) load().catch(function (x) { say(x.message); });
+})();
+</script>
+</body>
+</html>
