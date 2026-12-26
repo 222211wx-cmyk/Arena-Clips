@@ -479,7 +479,7 @@ social.put('/clips/:id/like', needViewer, wrap(async (req, res) => { const c = a
 social.put('/clips/:id/save', needViewer, wrap(async (req, res) => { const c = await clipOr404(req, res); if (!c) return; res.json(await db.setSave(req.viewer.id, c.id, flag(req))); }));
 social.post('/clips/:id/share', wrap(async (req, res) => {
   const c = await clipOr404(req, res); if (!c) return;
-  const ch = ['link', 'native', 'whatsapp', 'message'].includes(req.body?.channel) ? req.body.channel : 'link';
+  const ch = ['link', 'native', 'file', 'message', 'whatsapp', 'facebook', 'messenger', 'telegram', 'x', 'threads', 'snapchat', 'linkedin', 'reddit', 'pinterest', 'viber', 'line', 'vk', 'weibo', 'email', 'sms', 'instagram', 'tiktok'].includes(req.body?.channel) ? req.body.channel : 'link';
   res.json(await db.addShare(req.viewer?.id, c.id, ch));
 }));
 social.get('/clips/:id/comments', wrap(async (req, res) => { const c = await clipOr404(req, res); if (!c) return; res.json({ comments: await db.listComments(c.id) }); }));

@@ -405,30 +405,69 @@
     api('PUT', '/api/clips/' + encodeURIComponent(c.id) + '/favorite', { on: !was }).catch(function (e) { vw.favorited = was; if (cur() === c) paint(); fail(e); });
   });
 
-  /* share sheet: copy / native share / WhatsApp, each recorded in the database */
+  /* share sheet: link to every network, the video file itself, or a download; each recorded in the database */
+  var NETWORKS = [ // [channel, name, href(url, text)]; Instagram and TikTok have no share address, so the link is copied first
+    ['whatsapp', 'WhatsApp', function (u, t) { return 'https://wa.me/?text=' + t + '%20' + u; }],
+    ['facebook', 'Facebook', function (u) { return 'https://www.facebook.com/sharer/sharer.php?u=' + u; }],
+    ['messenger', 'Messenger', function (u) { return 'fb-messenger://share?link=' + u; }],
+    ['telegram', 'Telegram', function (u, t) { return 'https://t.me/share/url?url=' + u + '&text=' + t; }],
+    ['x', 'X (Twitter)', function (u, t) { return 'https://twitter.com/intent/tweet?url=' + u + '&text=' + t; }],
+    ['threads', 'Threads', function (u, t) { return 'https://www.threads.net/intent/post?text=' + t + '%20' + u; }],
+    ['snapchat', 'Snapchat', function (u) { return 'https://www.snapchat.com/scan?attachmentUrl=' + u; }],
+    ['linkedin', 'LinkedIn', function (u) { return 'https://www.linkedin.com/sharing/share-offsite/?url=' + u; }],
+    ['reddit', 'Reddit', function (u, t) { return 'https://www.reddit.com/submit?url=' + u + '&title=' + t; }],
+    ['pinterest', 'Pinterest', function (u, t) { return 'https://pinterest.com/pin/create/button/?url=' + u + '&description=' + t; }],
+    ['viber', 'Viber', function (u, t) { return 'viber://forward?text=' + t + '%20' + u; }],
+    ['line', 'LINE', function (u) { return 'https://social-plugins.line.me/lineit/share?url=' + u; }],
+    ['vk', 'VK', function (u, t) { return 'https://vk.com/share.php?url=' + u + '&title=' + t; }],
+    ['weibo', 'Weibo', function (u, t) { return 'https://service.weibo.com/share/share.php?url=' + u + '&title=' + t; }],
+    ['email', 'Email', function (u, t) { return 'mailto:?subject=' + t + '&body=' + t + '%20' + u; }],
+    ['sms', 'SMS', function (u, t) { return 'sms:?&body=' + t + '%20' + u; }],
+    ['instagram', 'Instagram', function () { return 'https://www.instagram.com/'; }],
+    ['tiktok', 'TikTok', function () { return 'https://www.tiktok.com/'; }],
+  ];
   $('r-share').onclick = function () {
     var c = cur(); if (!c) return; var url = location.origin + '/c/' + encodeURIComponent(c.id), text = label(c);
-    openModal(head('Partager') + '<div class="mb-3 truncate rounded-xl bg-neutral-800 px-3 py-2.5 text-sm text-neutral-300" id="sh-url">' + esc(url) + '</div><div class="flex flex-col gap-2">' +
+    openModal(head('Partager') + '<div class="mb-3 truncate rounded-xl bg-neutral-800 px-3 py-2.5 text-sm text-neutral-300" id="sh-url">' + esc(url) + '</div><div class="flex max-h-[65vh] flex-col gap-2 overflow-y-auto">' +
       '<button id="sh-copy" class="' + btn + '">Copier le lien</button>' +
-      (navigator.canShare ? '<button id="sh-file" class="' + btn + '">Envoyer la vidéo</button>' : '') + (navigator.share ? '<button id="sh-native" class="' + btn2 + '">Envoyer le lien…</button>' : '<a id="sh-sms" href="sms:?&body=' + encodeURIComponent(text + ' ' + url) + '" class="' + btn2 + ' text-center">Envoyer par SMS</a>') +
-      '<a id="sh-wa" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(text + ' ' + url) + '" class="' + btn2 + ' text-center">WhatsApp</a></div>');
+      (navigator.canShare ? '<button id="sh-file" class="' + btn + '">Envoyer la vidéo</button>' : '') +
+      '<button id="sh-dl" class="' + btn2 + '">Télécharger la vidéo</button>' +
+      (navigator.share ? '<button id="sh-native" class="' + btn2 + '">Envoyer le lien…</button>' : '') +
+      '<div class="grid grid-cols-2 gap-2">' + NETWORKS.map(function (n) {
+        return '<a data-net="' + n[0] + '" target="_blank" rel="noopener" href="' + esc(n[2](encodeURIComponent(url), encodeURIComponent(text))) + '" class="' + btn2 + ' text-center">' + n[1] + '</a>';
+      }).join('') + '</div><div class="text-center text-xs text-neutral-400">Instagram et TikTok : le lien est copié, collez-le dans l’application.</div></div>');
     function rec(channel) { return api('POST', '/api/clips/' + encodeURIComponent(c.id) + '/share', { channel: channel }).then(function (r) { c.shares = r.count; if (cur() === c) paint(); }).catch(function () { /* count refreshes on next load */ }); }
-    $('sh-copy').onclick = function () { copyText(url).then(function () { $('sh-copy').textContent = 'Lien copié ✓'; rec('link'); }); };
-    if ($('sh-native')) $('sh-native').onclick = function () { navigator.share({ title: text, url: url }).then(function () { rec('native'); }).catch(function () { /* cancelled */ }); };
-    if ($('sh-file')) $('sh-file').onclick = function () {
-      var b = $('sh-file'); b.textContent = 'Préparation de la vidéo…'; b.disabled = true;
-      fetch('/api/clips/' + encodeURIComponent(c.id) + '/download').then(function (r) {
+    // the clip as a File; the server refuses when the owner has turned downloads off
+    function videoFile() {
+      return fetch('/api/clips/' + encodeURIComponent(c.id) + '/download').then(function (r) {
         if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || 'Vidéo indisponible'); });
         return r.blob();
       }).then(function (blob) {
-        var f = new File([blob], (c.title || 'clip').replace(/[^\w\-]+/g, '_') + '.mp4', { type: blob.type || 'video/mp4' });
+        return new File([blob], (c.title || 'clip').replace(/[^\w\-]+/g, '_') + '.mp4', { type: blob.type || 'video/mp4' });
+      });
+    }
+    function withFile(id, run) {
+      var b = $(id), name = b.textContent; b.textContent = 'Préparation de la vidéo…'; b.disabled = true;
+      videoFile().then(run).catch(function (e) { if (e && e.name !== 'AbortError') toast(e.message || 'Envoi impossible'); })
+        .then(function () { b.textContent = name; b.disabled = false; });
+    }
+    $('sh-copy').onclick = function () { copyText(url).then(function () { $('sh-copy').textContent = 'Lien copié ✓'; rec('link'); }); };
+    if ($('sh-native')) $('sh-native').onclick = function () { navigator.share({ title: text, url: url }).then(function () { rec('native'); }).catch(function () { /* cancelled */ }); };
+    if ($('sh-file')) $('sh-file').onclick = function () {
+      withFile('sh-file', function (f) {
         if (!navigator.canShare({ files: [f] })) throw new Error('Votre téléphone ne peut pas envoyer ce fichier');
         return navigator.share({ files: [f], title: text, text: text + ' ' + url }).then(function () { rec('file'); });
-      }).catch(function (e) { if (e && e.name !== 'AbortError') toast(e.message || 'Envoi impossible'); })
-        .then(function () { b.textContent = 'Envoyer la vidéo'; b.disabled = false; });
+      });
     };
-    $('sh-wa').onclick = function () { rec('whatsapp'); };
-    if ($('sh-sms')) $('sh-sms').onclick = function () { rec('sms'); };
+    $('sh-dl').onclick = function () {
+      withFile('sh-dl', function (f) {
+        var a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000); rec('file');
+      });
+    };
+    modal.querySelectorAll('[data-net]').forEach(function (a) {
+      a.onclick = function () { var n = a.dataset.net; if (n === 'instagram' || n === 'tiktok') copyText(url); rec(n); };
+    });
   };
 
   /* comments */
@@ -997,6 +1036,22 @@
   function openStudio() {
     window.__studioTags = hassaniaTag(PATHN());
     openOverlay(function () { sheet.hidden = true; }); sheet.hidden = false;
+    takeSharedVideo();
+  }
+  // a video shared from another app waits in the cache sw.js filled; it stays there until the studio opens
+  function takeSharedVideo() {
+    if (!window.caches) return;
+    var key = location.origin + '/share-in-file';
+    caches.open('arena-share-in').then(function (cache) {
+      return cache.match(key).then(function (r) {
+        if (!r) return;
+        return cache.delete(key).then(function () { return r.blob(); }).then(function (blob) {
+          var dt = new DataTransfer();
+          dt.items.add(new File([blob], decodeURIComponent(r.headers.get('X-File-Name') || 'video.mp4'), { type: blob.type }));
+          $('up-file').files = dt.files; $('up-file').dispatchEvent(new Event('change'));
+        });
+      });
+    }).catch(function () { toast('Impossible de lire la vidéo partagée'); });
   }
   $('up-open').onclick = function () { openUpload(); };
   $('up-close').onclick = closeOverlay;
@@ -1548,9 +1603,13 @@
   }
   booted = refreshMe().then(function () {
     if (pullSession()) return new Promise(function () {});
-    return loadFeed().then(function () { ready = true; render(); icons(); });
+    return loadFeed().then(function () {
+      ready = true; render(); icons();
+      if (/[?&]shared=1/.test(location.search)) { history.replaceState(null, '', location.pathname); openUpload(); }
+    });
   });
   window.addEventListener('load', icons);
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () {});
 })();// ربط التابات - بلا خروج من الموقع - بلا Reload
 function showTab(tab){
   document.getElementById('tab-messages').style.display = tab==='messages' ? 'block' : 'none';
