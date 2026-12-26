@@ -1,4 +1,10 @@
 /* Arena Clips front end: one page, History-API router, every action stored through /api (Postgres). */
+// Tells GDNA Arena which Hassania page to offer the way back to.
+function withReturn(path) {
+  var back = null;
+  try { back = sessionStorage.getItem('arena.back'); } catch (e) { /* private mode */ }
+  return back ? path + (path.indexOf('?') < 0 ? '?' : '&') + 'arena_back=' + encodeURIComponent(location.origin + back) : path;
+}
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -1437,7 +1443,7 @@
       : '<img src="' + esc(src) + '" alt="" loading="lazy" onerror="this.remove()" class="h-44 w-full object-cover">';
     var title = x.kind === 'event' ? x.title : x.content || 'Publication de ' + x.username;
     var sub = x.kind === 'event' ? [String(x.eventDate).slice(0, 10).split('-').reverse().join('/'), x.location].filter(Boolean).join(' · ') : x.username;
-    return '<a data-suggestion href="' + esc(GDNA + '/api/sso/pull?next=' + encodeURIComponent(path)) + '" target="_blank" rel="noopener" class="col-span-3 block overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900">' + media +
+    return '<a data-suggestion href="' + esc(GDNA + '/api/sso/pull?next=' + encodeURIComponent(withReturn(path))) + '" target="_blank" rel="noopener" class="col-span-3 block overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900">' + media +
       '<div class="p-3"><div class="text-[10px] font-bold uppercase tracking-wider text-neutral-400">Suggestion · ' + (x.kind === 'event' ? 'Événement' : 'Publication') + '</div><div class="line-clamp-2 text-sm font-bold text-white" data-notr>' + esc(title) + '</div><div class="truncate text-xs text-neutral-400" data-notr>' + esc(sub) + '</div></div></a>';
   }
   var justPublished = '';
@@ -1537,6 +1543,7 @@
     var hs = /^\/hassania-agadir/.test(p);
     if (hs) try { sessionStorage.setItem(SRC_KEY, 'hassania-agadir'); } catch (e) { /* private mode */ }
     $('mini-bar').hidden = hs || TEAM_PATH.test(p);
+    hassaniaReturn(p, hs || TEAM_PATH.test(p));
     viewer = false; if (hideModalIfStale()) { /* no-op */ }
     if (p !== '/search' && p !== '/c' && !/^\/c\//.test(p)) { /* keep search text only on search */ }
     if (p === '/search') qEl.value = q.get('q') || ''; syncSearchUi();
@@ -1567,6 +1574,19 @@
     else nav('/', { replace: true });
   }
   function hideModalIfStale() { return false; }
+
+  // A visitor who came in through a Hassania page gets, on every other screen, a way back to that exact page.
+  function hassaniaReturn(p, onHassania) {
+    var back = null;
+    try {
+      if (onHassania && !/\/(login|signup)$/.test(p)) sessionStorage.setItem('arena.back', p);
+      back = sessionStorage.getItem('arena.back');
+    } catch (e) { /* private mode */ }
+    var show = !onHassania && !!back;
+    $('hs-back').hidden = !show;
+    document.body.classList.toggle('has-hs-back', show);
+    $('hs-back').onclick = function () { closeOverlay(); nav(back); };
+  }
 
   /* chrome: Home, logo, back, close, bottom nav */
   $('b-home').onclick = function () { nav('/'); };
@@ -1711,5 +1731,5 @@ function showTab(tab){
 function openFrame(url){
   var gdna = (document.querySelector('meta[name="arena-gdna"]') || {}).content;
   if (!gdna) return window.__arena.toast('Indisponible pour le moment');
-  location.assign(gdna + '/api/sso/pull?next=' + encodeURIComponent(url));
+  location.assign(gdna + '/api/sso/pull?next=' + encodeURIComponent(withReturn(url)));
 }
