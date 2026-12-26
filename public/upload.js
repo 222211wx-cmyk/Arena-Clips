@@ -394,6 +394,7 @@ $('up-rec').onclick = () => {
 };
 function closeRec() { if (R.mr && R.mr.state !== 'inactive') { R.mr.onstop = null; R.mr.stop(); } R.mr = null; clearInterval(R.timer); stopCam(); rv.removeAttribute('src'); recEl.hidden = true; recEl.classList.remove('live'); }
 $('rec-x').onclick = closeRec;
+window.addEventListener('popstate', () => { if (!recEl.hidden) closeRec(); });   // back leaves the recorder too
 $('rec-flip').onclick = () => { if (R.mr) return; R.facing = R.facing === 'user' ? 'environment' : 'user'; startCam(); };
 $('rec-go').onclick = () => {
   if (R.mr) { R.mr.stop(); return; }
