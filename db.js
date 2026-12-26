@@ -189,7 +189,31 @@ CREATE TABLE IF NOT EXISTS clips.team_follows (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, team_slug)
 );
+CREATE TABLE IF NOT EXISTS clips.teams (
+  id serial PRIMARY KEY,
+  slug text UNIQUE NOT NULL,
+  name text NOT NULL,
+  type text NOT NULL DEFAULT 'team',
+  primary_color text NOT NULL DEFAULT '#e11d48',
+  secondary_color text NOT NULL DEFAULT '#ffffff',
+  logo_url text NOT NULL DEFAULT '',
+  categories jsonb NOT NULL DEFAULT '["أهداف وملخصات", "تصريحات", "جماهير"]'::jsonb,
+  admin_key text, -- SHA-256 of the key, never the key itself; NULL = no admin access
+  is_active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE clips.clips ADD COLUMN IF NOT EXISTS category text;
+ALTER TABLE clips.clips ADD COLUMN IF NOT EXISTS is_official boolean NOT NULL DEFAULT false;
 `;
+
+// Seeds the Hassania team. Its admin key comes only from HASSANIA_ADMIN_KEY: there is no default, this code is readable.
+export async function initTeamsSchema(db) {
+  const key = process.env.HASSANIA_ADMIN_KEY || '';
+  await db.query(
+    `INSERT INTO clips.teams (slug, name, categories, admin_key) VALUES ('hassania', 'حسنية أكادير - Hassania Agadir', $1::jsonb, $2)
+     ON CONFLICT (slug) DO UPDATE SET admin_key = COALESCE(EXCLUDED.admin_key, clips.teams.admin_key)`,
+    [JSON.stringify(['أهداف وملخصات', 'تصريحات وكواليس', 'جماهير إمازيغن']), key ? crypto.createHash('sha256').update(key).digest('hex') : null]);
+}
 
 export const DEFAULT_USER = { handle: 'qaisypro', display_name: 'El Qaisy Abdelmalik' };
 let defaultUserId = null;
@@ -197,6 +221,7 @@ let defaultUserId = null;
 export async function migrate() {
   if (!pool) return;
   await pool.query(SCHEMA);
+  await initTeamsSchema(pool);
   const r = await pool.query(
     `INSERT INTO clips.users (handle, display_name) VALUES ($1,$2)
      ON CONFLICT (handle) DO UPDATE SET display_name = clips.users.display_name RETURNING id`,
