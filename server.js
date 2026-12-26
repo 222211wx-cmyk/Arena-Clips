@@ -280,7 +280,7 @@ const present = async (row, vs = {}) => ({
   // the feed never serves the original: 720p, and a 360p fallback (legacy clips without renditions keep the original until backfilled)
   url: await mediaUrl(row.v720_key || row.key, ver(row)), url360: row.v360_key ? await mediaUrl(row.v360_key, ver(row)) : null,
   poster: row.poster_key ? await mediaUrl(row.poster_key, ver(row)) : null,
-  privacy: row.privacy, team: row.team_slug || null, title: row.title, description: row.description, comment: row.comment,
+  privacy: row.privacy, team: row.team_slug || null, category: row.category || null, official: !!row.is_official, title: row.title, description: row.description, comment: row.comment,
   music: row.music_name ? { id: row.music_id, name: row.music_name, artist: row.music_artist } : null,
   author: { handle: row.handle, name: row.display_name, avatar: row.avatar_key && configured ? await mediaUrl(row.avatar_key) : null },
   tags: row.tags ? row.tags.split(' ') : [],
@@ -821,20 +821,75 @@ api.get('/discover', needDb, wrap(async (req, res) => {
   res.json({ items: rank(discovery.data, texts).slice(0, allowance(texts.length)) });
 }));
 
-// Team pages (only Hassania Agadir for now).
-const teamSlug = (v) => (v === 'hassania' ? v : null);
+// Teams and associations. Pages exist for Hassania; the API serves any team in clips.teams.
+const teamSlug = (v) => (typeof v === 'string' && /^[a-z0-9-]{1,40}$/.test(v) ? v : null);
+const teamOr404 = async (req, res) => {
+  const team = teamSlug(req.params.slug) && await db.getTeam(req.params.slug);
+  if (!team) res.status(404).json({ error: 'équipe introuvable' });
+  return team;
+};
 api.get('/teams/:slug', needDb, wrap(async (req, res) => {
-  if (!teamSlug(req.params.slug)) return res.status(404).json({ error: 'équipe introuvable' });
-  res.set('Cache-Control', 'no-store').json(await db.teamStats(req.params.slug, req.user?.id));
+  const team = await teamOr404(req, res); if (!team) return;
+  res.set('Cache-Control', 'no-store').json({ ...await db.teamStats(team.slug, req.user?.id), team });
 }));
 api.put('/teams/:slug/follow', needDb, needUser, wrap(async (req, res) => {
-  if (!teamSlug(req.params.slug)) return res.status(404).json({ error: 'équipe introuvable' });
-  res.json(await db.followTeam(req.user.id, req.params.slug, !!req.body?.on));
+  const team = await teamOr404(req, res); if (!team) return;
+  res.json(await db.followTeam(req.user.id, team.slug, !!req.body?.on));
+}));
+
+// Secret keys: compared as hashes in constant time; only wrong guesses count against the limit.
+const sha256 = (v) => crypto.createHash('sha256').update(String(v)).digest();
+function checkKey(req, res, given, expectedHash, who) {
+  const forget = failed(`${req.ip}|${who}`);
+  if (!forget) { tooMany(res); return false; }
+  if (!expectedHash || typeof given !== 'string' || !given || !crypto.timingSafeEqual(sha256(given), expectedHash)) {
+    res.status(403).json({ error: 'مفتاح الإدارة غير صحيح' }); return false;
+  }
+  forget(); return true;
+}
+const teamKey = async (req, res, slug) => {
+  const hex = await db.teamKeyHash(slug);
+  return checkKey(req, res, req.body?.adminKey, hex && Buffer.from(hex, 'hex'), `team:${slug}`);
+};
+api.post('/teams/:slug/verify-admin', needDb, wrap(async (req, res) => {
+  const team = await teamOr404(req, res); if (!team) return;
+  if (await teamKey(req, res, team.slug)) res.json({ valid: true });
+}));
+// TITAN quick publish: the video goes through the normal upload first, then its uploader marks it official.
+api.post('/teams/:slug/publish-titan', needDb, needUser, wrap(async (req, res) => {
+  const team = await teamOr404(req, res); if (!team || !(await teamKey(req, res, team.slug))) return;
+  const { clipId: id, category } = req.body;
+  if (!clipId(id) || !team.categories.includes(category)) return res.status(400).json({ error: 'clipId ou category invalide' });
+  if (!(await db.setOfficial(req.user.id, id, team.slug, category))) return res.status(404).json({ error: 'clip public introuvable' });
+  res.json({ success: true });
+}));
+
+// Platform admin. Closed unless MASTER_ADMIN_KEY is set (at least 16 characters).
+const needMaster = (req, res, next) => {
+  const master = process.env.MASTER_ADMIN_KEY || '';
+  if (checkKey(req, res, req.get('x-master-key'), master.length >= 16 && sha256(master), 'master')) next();
+};
+api.get('/admin/teams', needDb, needMaster, wrap(async (req, res) => { res.json({ teams: await db.adminTeams() }); }));
+api.post('/admin/teams', needDb, needMaster, wrap(async (req, res) => {
+  const b = req.body || {}, color = (v, d) => (v === undefined ? d : /^#[0-9a-f]{6}$/i.test(v) ? v : null);
+  const t = {
+    slug: teamSlug(b.slug), name: String(b.name || '').trim().slice(0, 80), type: String(b.type || 'team').slice(0, 20),
+    primary_color: color(b.primary_color, '#e11d48'), secondary_color: color(b.secondary_color, '#ffffff'),
+    logo_url: String(b.logo_url || '').slice(0, 500), categories: b.categories === undefined ? ['عام'] : b.categories, is_active: b.is_active !== false,
+  };
+  const okCats = Array.isArray(t.categories) && t.categories.length <= 20 && t.categories.every((c) => typeof c === 'string' && c && c.length <= 40);
+  const okKey = b.admin_key === undefined || (typeof b.admin_key === 'string' && b.admin_key.length >= 12);
+  if (!t.slug || t.name.length < 2 || !t.primary_color || !t.secondary_color || (t.logo_url && !/^https:\/\//.test(t.logo_url)) || !okCats || !okKey) return res.status(400).json({ error: 'requête invalide' });
+  // a new team without a key gets a random one, shown once; an existing team keeps its key
+  const keep = b.admin_key || (await db.adminTeams()).some((x) => x.slug === t.slug && x.has_key);
+  const key = keep ? b.admin_key : crypto.randomBytes(18).toString('base64url');
+  const team = await db.saveTeam(t, key ? sha256(key).toString('hex') : null);
+  res.json({ team, ...(key && !b.admin_key ? { admin_key: key } : {}) });
 }));
 
 // The feed: straight from the database, newest first, keyset-paginated (?limit=&before=).
 api.get('/clips', needDb, wrap(async (req, res) => {
-  const { rows, next } = await dbFeed({ team: teamSlug(req.query.team), limit: Number(req.query.limit) || 10, before: /^[\w:.+-]+_[\w.-]+$/.test(req.query.before || '') ? req.query.before : undefined, q: String(req.query.q || '').trim().slice(0, 80) || undefined, viewerId: req.user?.id });
+  const { rows, next } = await dbFeed({ team: teamSlug(req.query.team), category: String(req.query.category || '').slice(0, 40).replace(/^all$/, '') || undefined, limit: Number(req.query.limit) || 10, before: /^[\w:.+-]+_[\w.-]+$/.test(req.query.before || '') ? req.query.before : undefined, q: String(req.query.q || '').trim().slice(0, 80) || undefined, viewerId: req.user?.id });
   res.set('Cache-Control', 'no-store').json({ clips: await presentAll(req, rows), next, build: BUILD_ID });
 }));
 
