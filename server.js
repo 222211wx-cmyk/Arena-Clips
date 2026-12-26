@@ -280,7 +280,7 @@ const present = async (row, vs = {}) => ({
   // the feed never serves the original: 720p, and a 360p fallback (legacy clips without renditions keep the original until backfilled)
   url: await mediaUrl(row.v720_key || row.key, ver(row)), url360: row.v360_key ? await mediaUrl(row.v360_key, ver(row)) : null,
   poster: row.poster_key ? await mediaUrl(row.poster_key, ver(row)) : null,
-  privacy: row.privacy, title: row.title, description: row.description, comment: row.comment,
+  privacy: row.privacy, team: row.team_slug || null, title: row.title, description: row.description, comment: row.comment,
   music: row.music_name ? { id: row.music_id, name: row.music_name, artist: row.music_artist } : null,
   author: { handle: row.handle, name: row.display_name, avatar: row.avatar_key && configured ? await mediaUrl(row.avatar_key) : null },
   tags: row.tags ? row.tags.split(' ') : [],
@@ -602,6 +602,11 @@ social.patch('/clips/:id/download', needUser, wrap(async (req, res) => {
   if (!clipId(req.params.id) || typeof req.body?.allow !== 'boolean') return res.status(400).json({ error: 'requête invalide' });
   if (!(await db.setClipDownload(req.user.id, req.params.id, req.body.allow))) return res.status(404).json({ error: 'clip introuvable' });
   res.json({ ok: true, allow: req.body.allow });
+}));
+social.patch('/clips/:id/team', needUser, wrap(async (req, res) => {
+  if (!clipId(req.params.id) || typeof req.body?.on !== 'boolean') return res.status(400).json({ error: 'requête invalide' });
+  if (!(await db.setClipTeam(req.user.id, req.params.id, req.body.on))) return res.status(404).json({ error: 'clip introuvable' });
+  res.json({ ok: true, team: req.body.on ? 'hassania' : null });
 }));
 social.patch('/clips/:id/edit', needUser, wrap(async (req, res) => {
   if (!clipId(req.params.id)) return res.status(400).json({ error: 'requête invalide' });
