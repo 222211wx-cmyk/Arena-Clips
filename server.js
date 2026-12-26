@@ -954,6 +954,7 @@ app.get(['/hassania', '/clips/hassania', '/husa'], (req, res) => {
   noStore(res).type('html').send(render({ OG_TITLE: title, PAGE_URL: page }).replace('</head>', () => extra + '</head>'));
 });
 app.get(['/', '/index.html', '/hassania-agadir', '/hassania-agadir/*splat', '/arena-clips', '/arena-clips/*splat', '/arena-race', '/arena-race/*splat', '/arena-appel', '/arena-appel/*splat'], sendIndex);   // /arena-clips = direct link to the Clips feed
+app.get('/admin/teams', (req, res) => res.set({ 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' }).sendFile(path.join(__dirname, 'public', 'admin-teams.html')));
 app.use(express.static(path.join(__dirname, 'public'), { index: false, setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
 app.use(sendIndex);
 
