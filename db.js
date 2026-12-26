@@ -180,6 +180,15 @@ CREATE TABLE IF NOT EXISTS clips.uploads (
 CREATE INDEX IF NOT EXISTS uploads_user_idx ON clips.uploads (user_id, status);
 CREATE OR REPLACE FUNCTION clips.norm(t text) RETURNS text LANGUAGE sql IMMUTABLE AS
 $$ SELECT translate(lower(coalesce(t,'')), 'àáâãäåçèéêëìíîïñòóôõöùúûüýÿœ', 'aaaaaaceeeeiiiinooooouuuuyyo') $$;
+-- team pages (Hassania Agadir): the clip's team, indexed so the page never scans hashtags
+ALTER TABLE clips.clips ADD COLUMN IF NOT EXISTS team_slug text;
+CREATE INDEX IF NOT EXISTS clips_team_idx ON clips.clips (team_slug, created_at DESC, id DESC) WHERE team_slug IS NOT NULL;
+CREATE TABLE IF NOT EXISTS clips.team_follows (
+  user_id uuid NOT NULL REFERENCES clips.users(id) ON DELETE CASCADE,
+  team_slug text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, team_slug)
+);
 `;
 
 export const DEFAULT_USER = { handle: 'qaisypro', display_name: 'El Qaisy Abdelmalik' };
@@ -194,6 +203,7 @@ export async function migrate() {
     [DEFAULT_USER.handle, DEFAULT_USER.display_name]);
   defaultUserId = r.rows[0].id;
   await backfillTags();
+  await backfillTeams();
 }
 export const getDefaultUserId = () => defaultUserId;
 
@@ -207,6 +217,33 @@ const COLS = `c.id, c.key, c.poster_key, c.v720_key, c.v360_key, c.title, c.desc
 // Plain-text form used for search: lowercase, no accents (mirrors clips.norm in SQL).
 export const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/œ/g, 'o').toLowerCase();
 export const tagsOf = (...t) => [...new Set((t.join(' ').match(/#[\p{L}\p{N}_]+/gu) || []).map((x) => norm(x.slice(1))))].join(' ');
+
+// A clip belongs to the Hassania page when it was published from there (teamLink) or carries one of its hashtags.
+const HASSANIA_TAGS = new Set(tagsOf('#husa #hassania #حسنية_أكادير #حسنية_اكادير').split(' '));
+export const teamOf = (tags) => String(tags || '').split(' ').some((t) => HASSANIA_TAGS.has(t) || t.startsWith('hassania_')) ? 'hassania' : null;
+// The club's own account, when there is one: all of its clips are on the page too.
+const TEAM_HANDLES = { hassania: process.env.HASSANIA_HANDLE || null };
+const inTeam = (slug, args) => {
+  args.push(slug); const s = `c.team_slug = $${args.length}`;
+  if (!TEAM_HANDLES[slug]) return s;
+  args.push(TEAM_HANDLES[slug]); return `(${s} OR u.handle = $${args.length})`;
+};
+async function backfillTeams() {
+  const { rows } = await pool.query("SELECT id, tags FROM clips.clips WHERE team_slug IS NULL AND tags <> ''");
+  const ids = rows.filter((r) => teamOf(r.tags)).map((r) => r.id);
+  if (ids.length) await pool.query("UPDATE clips.clips SET team_slug = 'hassania' WHERE id = ANY($1::text[])", [ids]);
+}
+// Clip and view totals count only what this viewer may see.
+export async function teamStats(slug, viewerId) {
+  const args = [], where = inTeam(slug, args); args.push(viewerId || null);
+  const { rows: [s] } = await pool.query(`SELECT count(*)::int AS clips, coalesce(sum(c.views), 0)::float8 AS views FROM clips.clips c JOIN clips.users u ON u.id = c.user_id WHERE ${where} AND ${visible(args.length)}`, args);
+  const { rows: [f] } = await pool.query('SELECT count(*)::int AS followers, coalesce(bool_or(user_id = $2::uuid), false) AS following FROM clips.team_follows WHERE team_slug = $1', [slug, viewerId || null]);
+  return { ...s, ...f };
+}
+export async function followTeam(userId, slug, on) {
+  await pool.query(on ? 'INSERT INTO clips.team_follows (user_id, team_slug) VALUES ($1,$2) ON CONFLICT DO NOTHING' : 'DELETE FROM clips.team_follows WHERE user_id = $1 AND team_slug = $2', [userId, slug]);
+  return teamStats(slug, userId);
+}
 
 // Who may see a clip (alias c = clips, u = its author), for the viewer in parameter $n:
 // the owner always; a private item never anyone else; a followers-only item only accepted followers; a private profile only accepted followers.
@@ -262,7 +299,7 @@ export async function setMediaPrivacy(userId, id, privacy) {
 
 // Newest first; keyset pagination on (created_at, id) so pages never overlap or repeat.
 // q: every word must appear in title + caption + comment + tags + creator name/handle (accent-insensitive).
-export async function feed({ limit = 10, before, q, authorHandle, viewerId } = {}) {
+export async function feed({ limit = 10, before, q, authorHandle, team, viewerId } = {}) {
   const args = [Math.min(Math.max(limit, 1), 30) + 1];
   const conds = [];
   if (before) {
@@ -275,6 +312,7 @@ export async function feed({ limit = 10, before, q, authorHandle, viewerId } = {
     args.push(`%${w.replace(/[\\%_]/g, '\\$&')}%`);
     conds.push(`clips.norm(c.title || ' ' || c.description || ' ' || c.comment || ' ' || c.tags || ' ' || u.handle || ' ' || u.display_name) LIKE $${args.length}`);
   }
+  if (team) conds.push(inTeam(team, args));
   args.push(viewerId || null); conds.push(visible(args.length));
   const where = conds.length ? 'WHERE ' + conds.join(' AND ') : '';
   const { rows } = await pool.query(
@@ -315,16 +353,18 @@ export async function clipOwner(id) {
 }
 // Returns false when the clip exists and belongs to somebody else (nothing is written then).
 export async function upsertClip(c) {
+  const tags = tagsOf(c.title, c.description, c.comment);
   const r = await pool.query(
-    `INSERT INTO clips.clips (id,user_id,key,poster_key,v720_key,v360_key,title,description,comment,music_id,music_name,music_artist,enhancement,created_at,tags, privacy)
-     VALUES ($1,$2,$3,$4,$14,$15,$5,$6,$7,$8,$9,$10,$11,COALESCE($12::timestamptz, now()),$13,$16)
+    `INSERT INTO clips.clips (id,user_id,key,poster_key,v720_key,v360_key,title,description,comment,music_id,music_name,music_artist,enhancement,created_at,tags, privacy, team_slug)
+     VALUES ($1,$2,$3,$4,$14,$15,$5,$6,$7,$8,$9,$10,$11,COALESCE($12::timestamptz, now()),$13,$16,$17)
      ON CONFLICT (id) DO UPDATE SET poster_key = COALESCE(EXCLUDED.poster_key, clips.clips.poster_key),
        v720_key = COALESCE(EXCLUDED.v720_key, clips.clips.v720_key), v360_key = COALESCE(EXCLUDED.v360_key, clips.clips.v360_key),
        title = EXCLUDED.title, description = EXCLUDED.description, comment = EXCLUDED.comment,
        music_id = EXCLUDED.music_id, music_name = EXCLUDED.music_name, music_artist = EXCLUDED.music_artist,
-       enhancement = EXCLUDED.enhancement, tags = EXCLUDED.tags, privacy = EXCLUDED.privacy
+       enhancement = EXCLUDED.enhancement, tags = EXCLUDED.tags, privacy = EXCLUDED.privacy,
+       team_slug = COALESCE(EXCLUDED.team_slug, clips.clips.team_slug)
        WHERE clips.clips.user_id = EXCLUDED.user_id`,
-    [c.id, c.userId, c.key, c.posterKey || null, c.title, c.description, c.comment, c.musicId, c.musicName, c.musicArtist, JSON.stringify(c.enhancement || {}), c.createdAt || null, tagsOf(c.title, c.description, c.comment), c.v720Key || null, c.v360Key || null, c.privacy || 'public']);
+    [c.id, c.userId, c.key, c.posterKey || null, c.title, c.description, c.comment, c.musicId, c.musicName, c.musicArtist, JSON.stringify(c.enhancement || {}), c.createdAt || null, tags, c.v720Key || null, c.v360Key || null, c.privacy || 'public', c.teamSlug || teamOf(tags)]);
   if (r.rowCount === 0) return null;
   return clipById(c.id);
 }

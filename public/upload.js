@@ -442,7 +442,7 @@ $('st-pub').onclick = async () => {
     const aud = st.aud.removeOriginal || st.aud.tracks.length || st.aud.origVol !== 100 ? { removeOriginal: st.aud.removeOriginal, originalVolume: st.aud.origVol, tracks: st.aud.tracks.map((t) => ({ ref: t.ref, cat: t.cat, volume: st.aud.bus[t.cat], offset: t.offset })) } : null;
     const rec = await publish({
       key, title, description: [$('st-desc').value.trim(), hashtags()].filter(Boolean).join('\n\n'), comment: $('st-comment').value,
-      musicId: mus ? mus.ref.slice(6) : null, enhancement: { ...st.fx }, poster, filter: st.filter, privacy: $('st-priv').value,
+      musicId: mus ? mus.ref.slice(6) : null, enhancement: { ...st.fx }, poster, filter: st.filter, privacy: $('st-priv').value, teamLink: window.__studioTeam || undefined,
       trim: st.dur && (st.t0 > 0.05 || st.t1 < st.dur - 0.05) ? { start: st.t0, end: st.t1 } : null,
       look: lk, cuts: st.segs.filter((g) => g.del).map((g) => [+g.a.toFixed(2), +g.b.toFixed(2)]), audio: aud,
     });

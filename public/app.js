@@ -1034,7 +1034,9 @@
     openStudio();
   }
   function openStudio() {
-    window.__studioTags = hassaniaTag(PATHN());
+    var team = TEAM_PATH.test(PATHN());
+    window.__studioTeam = team ? 'hassania' : '';
+    window.__studioTags = team ? '#HUSA' : hassaniaTag(PATHN());
     openOverlay(function () { sheet.hidden = true; }); sheet.hidden = false;
     takeSharedVideo();
   }
@@ -1390,6 +1392,38 @@
       '<div class="p-3"><div class="text-[10px] font-bold uppercase tracking-wider text-neutral-400">Suggestion · ' + (x.kind === 'event' ? 'Événement' : 'Publication') + '</div><div class="line-clamp-2 text-sm font-bold text-white" data-notr>' + esc(title) + '</div><div class="truncate text-xs text-neutral-400" data-notr>' + esc(sub) + '</div></div></a>';
   }
   var justPublished = '';
+
+  /* ---- Hassania team page (/hassania, /clips/hassania, /husa): header in the club's colours and its own feed ---- */
+  var TEAM_PATH = /^\/(?:hassania|husa|clips\/hassania)\/?$/i;
+  function teamPage() {
+    var red = 'rounded-full px-4 py-2 text-xs font-extrabold ';
+    setPage('<div class="mb-3 overflow-hidden rounded-2xl" id="tm-head" style="background:#c8102e">' +
+      '<div class="p-4 text-center text-white"><h1 class="text-2xl font-black" dir="rtl" data-notr>حسنية أكادير</h1><div class="text-sm font-bold uppercase tracking-wider" data-notr>Hassania Agadir</div>' +
+      '<div class="mt-3 flex justify-center gap-6 text-center"><div><div id="tm-clips" class="text-lg font-black" data-notr>–</div><div class="text-[11px]">Clips</div></div><div><div id="tm-views" class="text-lg font-black" data-notr>–</div><div class="text-[11px]">Vues</div></div></div></div>' +
+      '<div class="flex flex-wrap items-center justify-center gap-2 bg-white p-3"><button id="tm-follow" class="' + red + 'text-white" style="background:#c8102e" disabled>Suivre</button><button id="tm-pub" class="' + red + 'border-2" style="border-color:#c8102e;color:#c8102e">Importer</button><button id="tm-copy" class="' + red + 'border-2" style="border-color:#c8102e;color:#c8102e">Copier le lien</button></div></div>' +
+      (justPublished && me ? '<div class="mb-3 rounded-xl bg-neutral-900 p-3 text-sm font-bold text-white">Clip publié ✓</div>' : '') +
+      '<div id="tm-list" class="text-sm text-neutral-400">Chargement…</div>');
+    var list = $('tm-list'), follow = $('tm-follow'), following = false, found = [];
+    function stats(r) {
+      if (!follow.isConnected) return;
+      following = r.following; follow.disabled = false; follow.textContent = following ? 'Abonné ✓' : 'Suivre'; follow.setAttribute('aria-pressed', following);
+      $('tm-clips').textContent = fmtN(r.clips); $('tm-views').textContent = fmtN(r.views);
+    }
+    api('GET', '/api/teams/hassania').then(stats).catch(function () { /* the clips below report the failure */ });
+    follow.onclick = guard(function () { follow.disabled = true; api('PUT', '/api/teams/hassania/follow', { on: !following }).then(stats).catch(function (e) { follow.disabled = false; fail(e); }); });
+    $('tm-pub').onclick = function () { openUpload(); };
+    $('tm-copy').onclick = function () { var b = this; copyText(location.origin + '/hassania').then(function () { b.textContent = 'Lien copié ✓'; }); };
+    (function load(before) {
+      fetch('/api/clips?team=hassania&limit=30' + (before ? '&before=' + encodeURIComponent(before) : ''), { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (r) {
+          if (!list.isConnected) return;
+          found = found.concat(r.clips);
+          list.innerHTML = (found.length ? '<div class="grid grid-cols-3 gap-2">' + found.map(tile).join('') + '</div>' : '<p>Aucune publication pour le moment.</p>') + (r.next ? '<button id="tm-more" class="' + btn2 + ' mt-3 w-full">Voir plus</button>' : '');
+          bindClips(list, found); icons();
+          if ($('tm-more')) $('tm-more').onclick = function () { this.disabled = true; load(r.next); };
+        }).catch(function () { if (list.isConnected) list.textContent = 'Chargement impossible. Vérifiez votre connexion.'; });
+    })();
+  }
   function hassaniaPage(section, cat) {
     var s = H_SECTIONS.find(function (x) { return x[0] === section; });
     var c = s && s[3] && s[3].find(function (x) { return x[0] === cat; });
@@ -1453,7 +1487,7 @@
     var p = PATHN(), q = new URLSearchParams(location.search), m;
     var hs = /^\/hassania-agadir/.test(p);
     if (hs) try { sessionStorage.setItem(SRC_KEY, 'hassania-agadir'); } catch (e) { /* private mode */ }
-    $('mini-bar').hidden = hs;
+    $('mini-bar').hidden = hs || TEAM_PATH.test(p);
     viewer = false; if (hideModalIfStale()) { /* no-op */ }
     if (p !== '/search' && p !== '/c' && !/^\/c\//.test(p)) { /* keep search text only on search */ }
     if (p === '/search') qEl.value = q.get('q') || ''; syncSearchUi();
@@ -1472,6 +1506,7 @@
     }
     v.pause(); page.hidden = false; setChrome(p);
     if (p === '/search') searchPage(q.get('q') || '');
+    else if (TEAM_PATH.test(p)) teamPage();
     else if (p === '/clips') clipsPage();
     else if (p === '/messages') messagesPage();
     else if ((m = /^\/messages\/([^/]+)$/.exec(p))) threadPage(decodeURIComponent(m[1]));
@@ -1507,7 +1542,7 @@
     published: function (c) {
       addClips([c], true); feedI = 0;
       // published from Hassania: stay there, with the link to the new clip
-      if (/^\/hassania-agadir/.test(PATHN())) { justPublished = c.id; return nav(PATHN(), { replace: true }); }
+      if (/^\/hassania-agadir/.test(PATHN()) || TEAM_PATH.test(PATHN())) { justPublished = c.id; return nav(PATHN(), { replace: true }); }
       if (ov) nav('/', { replace: true });                 // the studio sheet was open: drop it and show the clip
       else { toast('Clip publié'); if (PATHN() === '/') { L = feedClips; idx = 0; shownId = null; show(0); } }
     },

@@ -756,7 +756,7 @@ api.post('/publish', needDb, needUser, wrap(async (req, res) => {
     const row = await upsertClip({
       id: idOf(key), userId: req.user.id, key, posterKey: pk, v720Key: rend.v720, v360Key: rend.v360, title: String(title).trim().slice(0, 120),
       description: String(description).slice(0, 2200), comment: String(comment).slice(0, 2200),
-      privacy, musicId, musicName: music?.name || null, musicArtist: music?.artist || null, enhancement: fx,
+      privacy, teamSlug: req.body.teamLink === 'hassania' ? 'hassania' : null, musicId, musicName: music?.name || null, musicArtist: music?.artist || null, enhancement: fx,
     });
     if (!row) { const err = new Error('Ce clip ne vous appartient pas'); err.forbidden = true; throw err; }
     Object.assign(job, { step: 'done', pct: 100, clip: (await presentAll(req, [row]))[0] });
@@ -816,9 +816,20 @@ api.get('/discover', needDb, wrap(async (req, res) => {
   res.json({ items: rank(discovery.data, texts).slice(0, allowance(texts.length)) });
 }));
 
+// Team pages (only Hassania Agadir for now).
+const teamSlug = (v) => (v === 'hassania' ? v : null);
+api.get('/teams/:slug', needDb, wrap(async (req, res) => {
+  if (!teamSlug(req.params.slug)) return res.status(404).json({ error: 'équipe introuvable' });
+  res.set('Cache-Control', 'no-store').json(await db.teamStats(req.params.slug, req.user?.id));
+}));
+api.put('/teams/:slug/follow', needDb, needUser, wrap(async (req, res) => {
+  if (!teamSlug(req.params.slug)) return res.status(404).json({ error: 'équipe introuvable' });
+  res.json(await db.followTeam(req.user.id, req.params.slug, !!req.body?.on));
+}));
+
 // The feed: straight from the database, newest first, keyset-paginated (?limit=&before=).
 api.get('/clips', needDb, wrap(async (req, res) => {
-  const { rows, next } = await dbFeed({ limit: Number(req.query.limit) || 10, before: /^[\w:.+-]+_[\w.-]+$/.test(req.query.before || '') ? req.query.before : undefined, q: String(req.query.q || '').trim().slice(0, 80) || undefined, viewerId: req.user?.id });
+  const { rows, next } = await dbFeed({ team: teamSlug(req.query.team), limit: Number(req.query.limit) || 10, before: /^[\w:.+-]+_[\w.-]+$/.test(req.query.before || '') ? req.query.before : undefined, q: String(req.query.q || '').trim().slice(0, 80) || undefined, viewerId: req.user?.id });
   res.set('Cache-Control', 'no-store').json({ clips: await presentAll(req, rows), next, build: BUILD_ID });
 }));
 
@@ -875,6 +886,12 @@ app.get('/c/:id', async (req, res) => {
   const id = req.params.id; let title = '';
   if (dbConfigured && clipId(id)) { const m = await clipById(id).catch(() => null); title = (m?.description || m?.title || '').split('\n')[0].slice(0, 90); }
   noStore(res).type('html').send(render({ OG_TITLE: title ? `${title} - ${BRAND_NAME}` : BRAND_NAME, PAGE_URL: `${CANONICAL_URL}/c/${id}` }));
+});
+// Hassania team page: its own title and picture in WhatsApp/Facebook previews, on the address that was shared.
+app.get(['/hassania', '/clips/hassania', '/husa'], (req, res) => {
+  const origin = `https://${req.get('host')}`, title = 'حسنية أكادير (HUSA) - Arena Clips', page = `${origin}/hassania`;
+  const extra = `<meta property="og:image" content="${attr(origin)}/hassania-og.png">\n<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n<meta property="og:description" content="Les clips de Hassania Agadir sur Arena.Clips">\n<meta name="twitter:card" content="summary_large_image">\n`;
+  noStore(res).type('html').send(render({ OG_TITLE: title, PAGE_URL: page }).replace('</head>', () => extra + '</head>'));
 });
 app.get(['/', '/index.html', '/hassania-agadir', '/hassania-agadir/*splat', '/arena-clips', '/arena-clips/*splat', '/arena-race', '/arena-race/*splat', '/arena-appel', '/arena-appel/*splat'], sendIndex);   // /arena-clips = direct link to the Clips feed
 app.use(express.static(path.join(__dirname, 'public'), { index: false, setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
