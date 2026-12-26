@@ -36,6 +36,15 @@
   /* All icon buttons at 0.7 (profile ones excluded: #l-eq, Profil tab) */
   #b-prev,#b-home,#b-lang,#b-next,#b-x,#b-set,#r-snd,#l-rail .rail-btn,#l-del,aside .rail-btn{scale:.7}
   .tab:not([data-tab="profile"]) svg{scale:.7}
+  /* Fingers need about 44px. The buttons keep their drawn size; an invisible ::after takes the taps around them.
+     63px inside a button scaled to .7 is 44px on screen. */
+  #b-home,#b-lang,#b-x,#up-open,#r-like,#r-comment,#r-share,#r-save,#r-more,#l-rail .rail-btn,#l-del,#follow{position:relative}
+  #b-prev::after,#b-home::after,#b-lang::after,#b-next::after,#b-x::after,#b-set::after,#r-snd::after,#l-rail .rail-btn::after,#l-del::after,aside .rail-btn::after,#up-open::after,#follow::after{content:'';position:absolute;left:50%;top:50%;translate:-50% -50%;width:max(100%,63px);height:max(100%,63px)}
+  #b-prev::after,#b-home::after,#b-lang::after,#b-next::after{width:max(100%,54px)}   /* close neighbours in the header */
+  #follow::after{width:max(100%,44px);height:max(100%,44px)}
+  #mini-bar button,#page button:not([role=switch]){min-height:44px}
+  button,a,[role=button]{touch-action:manipulation;-webkit-tap-highlight-color:rgba(255,255,255,.2)}
+  button:active:not(:disabled){opacity:.55}   /* the tap is seen at once, so it is not repeated */
   .tab.active{color:#fbbf24}.tab{color:rgba(255,255,255,.65)}
   svg.lucide{stroke-width:2}
   .glass{background:rgba(20,20,20,.65);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
