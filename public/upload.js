@@ -349,7 +349,7 @@ document.querySelectorAll('.ai-chips [data-q]').forEach((b) => { b.onclick = () 
 const sendQ = () => { const q = $('ai-q').value.trim(); if (q) { ask(q); $('ai-q').value = ''; } };
 $('ai-send').onclick = sendQ;
 $('ai-q').onkeydown = (e) => { if (e.key === 'Enter') sendQ(); };
-const SPEECH = { fr: 'fr-FR', en: 'en-US', es: 'es-ES', de: 'de-DE', it: 'it-IT', pt: 'pt-PT', tr: 'tr-TR', hi: 'hi-IN', zh: 'zh-CN', ja: 'ja-JP', ko: 'ko-KR', ru: 'ru-RU', ar: 'ar-SA', ary: 'ar-MA' };
+const SPEECH = { id: 'id-ID', fr: 'fr-FR', en: 'en-US', es: 'es-ES', de: 'de-DE', it: 'it-IT', pt: 'pt-PT', tr: 'tr-TR', hi: 'hi-IN', zh: 'zh-CN', ja: 'ja-JP', ko: 'ko-KR', ru: 'ru-RU', ar: 'ar-SA', ary: 'ar-MA' };
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 $('ai-mic').onclick = () => {
   if (!SR) { $('ai-reply').textContent = 'Dictée vocale non prise en charge, écrivez votre demande.'; return; }

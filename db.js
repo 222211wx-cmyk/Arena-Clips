@@ -206,14 +206,27 @@ ALTER TABLE clips.clips ADD COLUMN IF NOT EXISTS category text;
 ALTER TABLE clips.clips ADD COLUMN IF NOT EXISTS is_official boolean NOT NULL DEFAULT false;
 `;
 
-// Seeds the Hassania team. Its admin key comes only from HASSANIA_ADMIN_KEY: there is no default, this code is readable.
+// Seeds the Hassania, Persib and Persija teams. Admin keys come only from *_ADMIN_KEY variables: there is no default, this code is readable.
 export async function initTeamsSchema(db) {
   const key = process.env.HASSANIA_ADMIN_KEY || '';
   await db.query(
     `INSERT INTO clips.teams (slug, name, categories, admin_key) VALUES ('hassania', 'حسنية أكادير - Hassania Agadir', $1::jsonb, $2)
      ON CONFLICT (slug) DO UPDATE SET admin_key = COALESCE(EXCLUDED.admin_key, clips.teams.admin_key)`,
     [JSON.stringify(['أهداف وملخصات', 'تصريحات وكواليس', 'جماهير إمازيغن']), key ? crypto.createHash('sha256').update(key).digest('hex') : null]);
+  for (const c of INDONESIAN_CLUBS) {
+    const k = process.env[c.keyEnv] || '';
+    await db.query(
+      `INSERT INTO clips.teams (slug, name, type, primary_color, secondary_color, categories, admin_key) VALUES ($1,$2,'team',$3,'#FFFFFF',$4::jsonb,$5)
+       ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, type = EXCLUDED.type, primary_color = EXCLUDED.primary_color,
+         secondary_color = EXCLUDED.secondary_color, categories = EXCLUDED.categories, admin_key = COALESCE(EXCLUDED.admin_key, clips.teams.admin_key)`,
+      [c.slug, c.name, c.color, JSON.stringify(c.categories), k ? crypto.createHash('sha256').update(k).digest('hex') : null]);
+  }
 }
+
+const INDONESIAN_CLUBS = [
+  { slug: 'persib', name: 'PERSIB Bandung', color: '#00529F', categories: ['Cuplikan & Gol', 'Wawancara & Latihan', 'Bobotoh Zone'], keyEnv: 'PERSIB_ADMIN_KEY' },
+  { slug: 'persija', name: 'Persija Jakarta', color: '#DC2626', categories: ['Cuplikan & Gol', 'Wawancara & Latihan', 'Jakmania Zone'], keyEnv: 'PERSIJA_ADMIN_KEY' },
+];
 
 export const DEFAULT_USER = { handle: 'qaisypro', display_name: 'El Qaisy Abdelmalik' };
 let defaultUserId = null;
