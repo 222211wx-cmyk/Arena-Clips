@@ -756,12 +756,14 @@ api.post('/publish', needDb, needUser, wrap(async (req, res) => {
   const id = crypto.randomBytes(8).toString('hex');
   const job = { id, userId: req.user.id, step: 'compress', pct: 0 };
   jobs.set(id, job); setTimeout(() => jobs.delete(id), 6 * 3600 * 1000).unref();
+  // published from a club page: the clip joins that club's page
+  const linked = dbConfigured && teamSlug(req.body.teamLink) && await db.getTeam(req.body.teamLink);
   (async () => {
     const rend = await transcode({ s3, bucket: R2_BUCKET, key, id: idOf(key), posterKey: pk, onNotice: (n) => { job.notice = n; }, trim: tr, filter, look: lk, cuts: cutList, audio: au && { ...au, tracks } });
     const row = await upsertClip({
       id: idOf(key), userId: req.user.id, key, posterKey: pk, v720Key: rend.v720, v360Key: rend.v360, title: String(title).trim().slice(0, 120),
       description: String(description).slice(0, 2200), comment: String(comment).slice(0, 2200),
-      privacy, teamSlug: req.body.teamLink === 'hassania' ? 'hassania' : null, musicId, musicName: music?.name || null, musicArtist: music?.artist || null, enhancement: fx,
+      privacy, teamSlug: linked ? linked.slug : null, musicId, musicName: music?.name || null, musicArtist: music?.artist || null, enhancement: fx,
     });
     if (!row) { const err = new Error('Ce clip ne vous appartient pas'); err.forbidden = true; throw err; }
     Object.assign(job, { step: 'done', pct: 100, clip: (await presentAll(req, [row]))[0] });
@@ -855,6 +857,33 @@ api.post('/teams/:slug/verify-admin', needDb, wrap(async (req, res) => {
   const team = await teamOr404(req, res); if (!team) return;
   if (await teamKey(req, res, team.slug)) res.json({ valid: true });
 }));
+// Official club logo, uploaded from the team page. Needs the team's admin key: ?demo=1 in the page address is no proof of anything.
+const LOGO_TYPES = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
+const logoExt = (b) => !Buffer.isBuffer(b) || b.length < 12 ? null
+  : b.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? 'png'
+  : b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? 'jpg'
+  : b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' ? 'webp' : null;
+const needTeamKey = wrap(async (req, res) => {
+  const team = await teamOr404(req, res); if (!team) return;
+  const hex = await db.teamKeyHash(team.slug);
+  if (checkKey(req, res, req.get('x-admin-key'), hex && Buffer.from(hex, 'hex'), `team:${team.slug}`)) req.next();
+});
+api.put('/teams/:slug/logo', needDb, (req, res, next) => { req.next = next; needTeamKey(req, res); },
+  express.raw({ type: Object.values(LOGO_TYPES), limit: '2mb' }), wrap(async (req, res) => {
+    const ext = logoExt(req.body);
+    if (!ext) return res.status(400).json({ error: 'صورة غير صالحة (PNG أو JPG أو WebP)' });
+    const name = `${crypto.randomBytes(8).toString('hex')}.${ext}`, key = `team-logos/${req.params.slug}/${name}`;
+    await s3.send(new PutObjectCommand({ Bucket: R2_BUCKET, Key: key, Body: req.body, ContentType: LOGO_TYPES[ext], CacheControl: IMMUTABLE }));
+    const url = CDN ? `${CDN}/${key}` : `/api/teams/${req.params.slug}/logo/${name}`;
+    await db.setTeamLogo(req.params.slug, url);
+    res.json({ logo_url: url });
+  }));
+// Only used without a public CDN (R2_PUBLIC_URL): a stable address that redirects to a signed one.
+api.get('/teams/:slug/logo/:name', wrap(async (req, res) => {
+  const { slug, name } = req.params;
+  if (!teamSlug(slug) || !/^[a-f0-9]{16}\.(png|jpg|webp)$/.test(name)) return res.status(404).end();
+  res.redirect(302, await mediaUrl(`team-logos/${slug}/${name}`));
+}));
 // TITAN quick publish: the video goes through the normal upload first, then its uploader marks it official.
 api.post('/teams/:slug/publish-titan', needDb, needUser, wrap(async (req, res) => {
   const team = await teamOr404(req, res); if (!team || !(await teamKey(req, res, team.slug))) return;
@@ -879,7 +908,7 @@ api.post('/admin/teams', needDb, needMaster, wrap(async (req, res) => {
   };
   const okCats = Array.isArray(t.categories) && t.categories.length <= 20 && t.categories.every((c) => typeof c === 'string' && c && c.length <= 40);
   const okKey = b.admin_key === undefined || (typeof b.admin_key === 'string' && b.admin_key.length >= 12);
-  if (!t.slug || t.name.length < 2 || !t.primary_color || !t.secondary_color || (t.logo_url && !/^https:\/\//.test(t.logo_url)) || !okCats || !okKey) return res.status(400).json({ error: 'requête invalide' });
+  if (!t.slug || t.name.length < 2 || !t.primary_color || !t.secondary_color || (t.logo_url && !/^(https:\/\/|\/api\/teams\/)/.test(t.logo_url)) || !okCats || !okKey) return res.status(400).json({ error: 'requête invalide' });
   // a new team without a key gets a random one, shown once; an existing team keeps its key
   const keep = b.admin_key || (await db.adminTeams()).some((x) => x.slug === t.slug && x.has_key);
   const key = keep ? b.admin_key : crypto.randomBytes(18).toString('base64url');
