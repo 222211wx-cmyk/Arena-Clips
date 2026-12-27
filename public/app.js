@@ -1546,23 +1546,25 @@ function withReturn(path) {
       .catch(function (e) { if (root.isConnected) root.textContent = e.status === 404 ? 'Équipe introuvable.' : 'Chargement impossible. Vérifiez votre connexion.'; });
     function draw(r) {
       var t = r.team, c = /^#[0-9a-f]{6}$/i.test(t.primary_color) ? t.primary_color : '#e11d48', following = r.following, found = [];
+      // text and buttons: a light club colour (Al-Nassr yellow) is unreadable on white, so those take the second colour
+      var n = parseInt(c.slice(1), 16), ink = (n >> 16) * 0.299 + (n >> 8 & 255) * 0.587 + (n & 255) * 0.114 > 170 && /^#[0-9a-f]{6}$/i.test(t.secondary_color) ? t.secondary_color : c;
       var pill = 'rounded-full px-4 py-2 text-xs font-extrabold border-2';
       root.className = '';
-      root.innerHTML = (demo ? '<div id="cl-demo-banner" role="status" class="mb-3 rounded-xl px-4 py-3 text-center text-sm font-bold text-white ring-1 ring-white/20" style="background:' + c + '"><span>⚡ Diffusion démo en direct dédiée à</span> <bdi data-notr>' + esc(t.name) + '</bdi> <span>— Prêt pour le logo et le premier clip</span></div>' : '') +
+      root.innerHTML = (demo ? '<div id="cl-demo-banner" role="status" class="mb-3 rounded-xl px-4 py-3 text-center text-sm font-bold text-white ring-1 ring-white/20" style="background:' + ink + '"><span>⚡ Diffusion démo en direct dédiée à</span> <bdi data-notr>' + esc(t.name) + '</bdi> <span>— Prêt pour le logo et le premier clip</span></div>' : '') +
         '<div class="mb-3 overflow-hidden rounded-2xl bg-white" style="border-top:8px solid ' + c + '">' +
           '<div class="flex flex-col items-center p-4 text-center">' +
             '<button id="cl-logo" type="button" class="flex h-52 w-52 flex-col items-center justify-center gap-2 rounded-3xl bg-transparent"></button>' +
             '<input id="cl-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>' +
-            '<h1 class="mt-3 text-2xl font-black" data-notr style="color:' + c + '">' + esc(t.name) + '</h1>' +
+            '<h1 class="mt-3 text-2xl font-black" data-notr style="color:' + ink + '">' + esc(t.name) + '</h1>' +
             '<div class="mt-2 flex justify-center gap-6 text-black"><div><div id="cl-clips" class="text-lg font-black" data-notr></div><div class="text-[11px]">Clips</div></div><div><div id="cl-views" class="text-lg font-black" data-notr></div><div class="text-[11px]">Vues</div></div></div>' +
-            '<div class="mt-3 flex flex-wrap justify-center gap-2"><button id="cl-follow" class="' + pill + ' text-white" style="background:' + c + ';border-color:' + c + '"></button><button id="cl-pub" class="' + pill + '" style="border-color:' + c + ';color:' + c + '">Importer</button></div>' +
+            '<div class="mt-3 flex flex-wrap justify-center gap-2"><button id="cl-follow" class="' + pill + ' text-white" style="background:' + ink + ';border-color:' + ink + '"></button><button id="cl-pub" class="' + pill + '" style="border-color:' + ink + ';color:' + ink + '">Importer</button></div>' +
           '</div></div>' +
         '<div id="cl-list">Chargement…</div>';
       var slot = $('cl-logo'), file = $('cl-file'), follow = $('cl-follow'), list = $('cl-list');
       function paintLogo() {
         slot.setAttribute('aria-label', t.logo_url ? t.name : 'Ajouter le logo du club');
         slot.style.border = t.logo_url ? '0' : '3px dashed ' + c;
-        slot.style.color = c;
+        slot.style.color = ink;
         slot.innerHTML = t.logo_url ? '<img src="' + esc(t.logo_url) + '" alt="' + esc(t.name) + '" class="h-full w-full object-contain">'
           : '<i data-lucide="shield" class="h-12 w-12"></i><span class="px-3 text-sm font-extrabold leading-snug">Votre logo officiel ici</span><span class="px-3 text-[11px] text-neutral-500">Appuyez pour ajouter le logo en mode démo</span>';
         icons();
@@ -1647,7 +1649,7 @@ function withReturn(path) {
     $('mini-bar').hidden = hs || TEAM_PATH.test(p) || !!clubSlug(p);
     hassaniaReturn(p, hs || TEAM_PATH.test(p));
     // club links open in the club's language until the visitor picks one with the language button
-    var clubLang = TEAM_PATH.test(p) ? 'fr' : { persib: 'id', persija: 'id' }[clubSlug(p)];
+    var clubLang = TEAM_PATH.test(p) ? 'fr' : { persib: 'id', persija: 'id', alnassr: 'ar' }[clubSlug(p)];
     if (clubLang && window.I18N) I18N.suggest(clubLang);
     viewer = false; if (hideModalIfStale()) { /* no-op */ }
     if (p !== '/search' && p !== '/c' && !/^\/c\//.test(p)) { /* keep search text only on search */ }
