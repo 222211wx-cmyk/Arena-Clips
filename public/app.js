@@ -1548,10 +1548,10 @@ function withReturn(path) {
       var t = r.team, c = /^#[0-9a-f]{6}$/i.test(t.primary_color) ? t.primary_color : '#e11d48', following = r.following, found = [];
       var pill = 'rounded-full px-4 py-2 text-xs font-extrabold border-2';
       root.className = '';
-      root.innerHTML = (demo ? '<div id="cl-demo" dir="rtl" data-notr role="status" class="mb-3 rounded-xl px-4 py-3 text-center text-sm font-bold text-white ring-1 ring-white/20" style="background:' + c + '">⚡ بث تجريبي حي مخصص لـ <bdi>' + esc(t.name) + '</bdi> — جاهز لرفع الشعار وأول مقطع فيديو</div>' : '') +
+      root.innerHTML = (demo ? '<div id="cl-demo-banner" role="status" class="mb-3 rounded-xl px-4 py-3 text-center text-sm font-bold text-white ring-1 ring-white/20" style="background:' + c + '"><span>⚡ Diffusion démo en direct dédiée à</span> <bdi data-notr>' + esc(t.name) + '</bdi> <span>— Prêt pour le logo et le premier clip</span></div>' : '') +
         '<div class="mb-3 overflow-hidden rounded-2xl bg-white" style="border-top:8px solid ' + c + '">' +
           '<div class="flex flex-col items-center p-4 text-center">' +
-            '<button id="cl-logo" type="button" data-notr class="flex h-52 w-52 flex-col items-center justify-center gap-2 rounded-3xl bg-transparent"></button>' +
+            '<button id="cl-logo" type="button" class="flex h-52 w-52 flex-col items-center justify-center gap-2 rounded-3xl bg-transparent"></button>' +
             '<input id="cl-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>' +
             '<h1 class="mt-3 text-2xl font-black" data-notr style="color:' + c + '">' + esc(t.name) + '</h1>' +
             '<div class="mt-2 flex justify-center gap-6 text-black"><div><div id="cl-clips" class="text-lg font-black" data-notr></div><div class="text-[11px]">Clips</div></div><div><div id="cl-views" class="text-lg font-black" data-notr></div><div class="text-[11px]">Vues</div></div></div>' +
@@ -1560,11 +1560,11 @@ function withReturn(path) {
         '<div id="cl-list">Chargement…</div>';
       var slot = $('cl-logo'), file = $('cl-file'), follow = $('cl-follow'), list = $('cl-list');
       function paintLogo() {
-        slot.setAttribute('aria-label', t.logo_url ? 'شعار ' + t.name : 'إضافة شعار النادي');
+        slot.setAttribute('aria-label', t.logo_url ? t.name : 'Ajouter le logo du club');
         slot.style.border = t.logo_url ? '0' : '3px dashed ' + c;
         slot.style.color = c;
         slot.innerHTML = t.logo_url ? '<img src="' + esc(t.logo_url) + '" alt="' + esc(t.name) + '" class="h-full w-full object-contain">'
-          : '<i data-lucide="shield" class="h-12 w-12"></i><span class="px-3 text-sm font-extrabold leading-snug"><span dir="rtl" class="block">شعار ناديك الرسمي هنا</span><span class="block">Your Official Club Logo</span></span><span dir="rtl" class="px-3 text-[11px] text-neutral-500">اضغط لإضافة الشعار في البث التجريبي</span>';
+          : '<i data-lucide="shield" class="h-12 w-12"></i><span class="px-3 text-sm font-extrabold leading-snug">Votre logo officiel ici</span><span class="px-3 text-[11px] text-neutral-500">Appuyez pour ajouter le logo en mode démo</span>';
         icons();
       }
       function stats(s) {
@@ -1574,28 +1574,28 @@ function withReturn(path) {
       paintLogo(); stats(r);
       slot.onclick = function () {
         if (canEdit) { file.value = ''; return file.click(); }
-        if (!t.logo_url) openModal(head('<i data-lucide="shield" class="h-5 w-5"></i>') + '<p dir="rtl" data-notr class="pb-2 text-center text-base font-bold leading-relaxed">هذه البوابة التجريبية مخصصة لإدارة النادي لتفعيل الهوية الرسمية</p>');
+        if (!t.logo_url) openModal(head('<i data-lucide="shield" class="h-5 w-5"></i>') + '<p class="pb-2 text-center text-base font-bold leading-relaxed">Ce portail démo est réservé à la direction du club pour activer l’identité officielle</p>');
       };
       file.onchange = function () {
         var f = file.files[0]; if (!f) return;
-        shrink(f).then(send).catch(function () { toast('تعذر قراءة هذه الصورة'); });
+        shrink(f).then(send).catch(function () { toast('Impossible de lire cette image'); });
       };
       function send(blob) {
         if (!clubKeys[slug]) return askKey(blob);
-        slot.disabled = true; toast('جاري رفع الشعار…');
+        slot.disabled = true; toast('Envoi du logo…');
         fetch('/api/teams/' + slug + '/logo', { method: 'PUT', headers: { 'content-type': blob.type, 'x-admin-key': clubKeys[slug] }, body: blob })
           .then(function (res) {
             return res.json().catch(function () { return {}; }).then(function (j) {
-              if (res.status === 403) { delete clubKeys[slug]; return askKey(blob, j.error); }
-              if (!res.ok) return toast(j.error || 'تعذر رفع الشعار');
-              t.logo_url = j.logo_url; paintLogo(); toast('تم تحديث شعار النادي ✓');
+              if (res.status === 403) { delete clubKeys[slug]; return askKey(blob, 'Clé incorrecte.'); }
+              if (!res.ok) return toast('Envoi du logo impossible');
+              t.logo_url = j.logo_url; paintLogo(); toast('Logo du club mis à jour ✓');
             });
-          }).catch(function () { toast('تعذر رفع الشعار، تحقق من الاتصال'); }).then(function () { slot.disabled = false; });
+          }).catch(function () { toast('Envoi du logo impossible, vérifiez la connexion'); }).then(function () { slot.disabled = false; });
       }
       function askKey(blob, error) {
-        openModal(head('<span dir="rtl" data-notr>مفتاح إدارة النادي</span>') + '<form id="cl-key" dir="rtl" data-notr class="flex flex-col gap-3">' +
-          (error ? '<p class="text-sm font-bold text-red-400">' + esc(error) + '</p>' : '<p class="text-sm text-neutral-400">أدخل المفتاح الذي استلمه ناديك لتأكيد رفع الشعار.</p>') +
-          '<input id="cl-k" type="password" autocomplete="off" required class="' + inp + '" dir="ltr"><button class="' + btn + '">رفع الشعار</button></form>');
+        openModal(head('<span>Clé d’administration du club</span>') + '<form id="cl-key" class="flex flex-col gap-3">' +
+          (error ? '<p class="text-sm font-bold text-red-400">' + esc(error) + '</p>' : '<p class="text-sm text-neutral-400">Saisissez la clé reçue par votre club pour confirmer l’envoi du logo.</p>') +
+          '<input id="cl-k" type="password" autocomplete="off" required class="' + inp + '" dir="ltr"><button class="' + btn + '">Envoyer le logo</button></form>');
         $('cl-key').onsubmit = function (e) { e.preventDefault(); clubKeys[slug] = $('cl-k').value.trim(); closeOverlay(); send(blob); };
       }
       follow.onclick = guard(function () { follow.disabled = true; api('PUT', '/api/teams/' + slug + '/follow', { on: !following }).then(stats).catch(function (e) { follow.disabled = false; fail(e); }); });
@@ -1646,6 +1646,9 @@ function withReturn(path) {
     if (hs) try { sessionStorage.setItem(SRC_KEY, 'hassania-agadir'); } catch (e) { /* private mode */ }
     $('mini-bar').hidden = hs || TEAM_PATH.test(p) || !!clubSlug(p);
     hassaniaReturn(p, hs || TEAM_PATH.test(p));
+    // club links open in the club's language until the visitor picks one with the language button
+    var clubLang = TEAM_PATH.test(p) ? 'fr' : { persib: 'id', persija: 'id' }[clubSlug(p)];
+    if (clubLang && window.I18N) I18N.suggest(clubLang);
     viewer = false; if (hideModalIfStale()) { /* no-op */ }
     if (p !== '/search' && p !== '/c' && !/^\/c\//.test(p)) { /* keep search text only on search */ }
     if (p === '/search') qEl.value = q.get('q') || ''; syncSearchUi();
