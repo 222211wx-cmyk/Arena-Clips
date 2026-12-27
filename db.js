@@ -300,6 +300,7 @@ export async function adminTeams() {
      FROM clips.teams t ORDER BY created_at DESC`);
   return rows;
 }
+export async function setTeamLogo(slug, url) { await pool.query('UPDATE clips.teams SET logo_url = $2 WHERE slug = $1', [slug, url]); }
 // keyHash null = keep the current key.
 export async function saveTeam(t, keyHash) {
   const { rows } = await pool.query(

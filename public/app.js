@@ -1089,9 +1089,9 @@ function withReturn(path) {
     openStudio();
   }
   function openStudio() {
-    var team = TEAM_PATH.test(PATHN());
-    window.__studioTeam = team ? 'hassania' : '';
-    window.__studioTags = team ? '#HUSA' : hassaniaTag(PATHN());
+    var team = TEAM_PATH.test(PATHN()), club = clubSlug(PATHN());
+    window.__studioTeam = team ? 'hassania' : club;
+    window.__studioTags = team ? '#HUSA' : club ? '#' + club : hassaniaTag(PATHN());
     openOverlay(function () { sheet.hidden = true; }); sheet.hidden = false;
     takeSharedVideo();
   }
@@ -1528,6 +1528,108 @@ function withReturn(path) {
     if ($('s-out')) $('s-out').onclick = logout;
   }
 
+  /* ---- club pages /clips/:teamSlug: header with the official logo (or an empty slot for it), demo banner ---- */
+  var clubSlug = function (p) { var m = /^\/clips\/([a-z0-9-]{1,40})\/?$/.exec(p); return m && !TEAM_PATH.test(p) ? m[1] : ''; };
+  var clubKeys = {}, clubAdmin = {};   // kept in memory only, for this visit
+  function clubPage(slug) {
+    var q = new URLSearchParams(location.search), demo = q.get('demo') === '1';
+    if (q.has('admin')) {   // the key leaves the address bar at once, so it is not copied or shared with the link
+      clubAdmin[slug] = true;
+      if (q.get('admin').length > 1) clubKeys[slug] = q.get('admin');
+      q.delete('admin'); var rest = q.toString();
+      history.replaceState(history.state, '', location.pathname + (rest ? '?' + rest : ''));
+    }
+    var canEdit = demo || !!clubAdmin[slug];
+    setPage('<div id="cl-root" class="text-sm text-neutral-400">Chargement…</div>');
+    var root = $('cl-root');
+    api('GET', '/api/teams/' + slug).then(function (r) { if (root.isConnected) draw(r); })
+      .catch(function (e) { if (root.isConnected) root.textContent = e.status === 404 ? 'Équipe introuvable.' : 'Chargement impossible. Vérifiez votre connexion.'; });
+    function draw(r) {
+      var t = r.team, c = /^#[0-9a-f]{6}$/i.test(t.primary_color) ? t.primary_color : '#e11d48', following = r.following, found = [];
+      var pill = 'rounded-full px-4 py-2 text-xs font-extrabold border-2';
+      root.className = '';
+      root.innerHTML = (demo ? '<div id="cl-demo" dir="rtl" data-notr role="status" class="mb-3 rounded-xl px-4 py-3 text-center text-sm font-bold text-white ring-1 ring-white/20" style="background:' + c + '">⚡ بث تجريبي حي مخصص لـ <bdi>' + esc(t.name) + '</bdi> — جاهز لرفع الشعار وأول مقطع فيديو</div>' : '') +
+        '<div class="mb-3 overflow-hidden rounded-2xl bg-white" style="border-top:8px solid ' + c + '">' +
+          '<div class="flex flex-col items-center p-4 text-center">' +
+            '<button id="cl-logo" type="button" data-notr class="flex h-52 w-52 flex-col items-center justify-center gap-2 rounded-3xl bg-transparent"></button>' +
+            '<input id="cl-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>' +
+            '<h1 class="mt-3 text-2xl font-black" data-notr style="color:' + c + '">' + esc(t.name) + '</h1>' +
+            '<div class="mt-2 flex justify-center gap-6 text-black"><div><div id="cl-clips" class="text-lg font-black" data-notr></div><div class="text-[11px]">Clips</div></div><div><div id="cl-views" class="text-lg font-black" data-notr></div><div class="text-[11px]">Vues</div></div></div>' +
+            '<div class="mt-3 flex flex-wrap justify-center gap-2"><button id="cl-follow" class="' + pill + ' text-white" style="background:' + c + ';border-color:' + c + '"></button><button id="cl-pub" class="' + pill + '" style="border-color:' + c + ';color:' + c + '">Importer</button></div>' +
+          '</div></div>' +
+        '<div id="cl-list">Chargement…</div>';
+      var slot = $('cl-logo'), file = $('cl-file'), follow = $('cl-follow'), list = $('cl-list');
+      function paintLogo() {
+        slot.setAttribute('aria-label', t.logo_url ? 'شعار ' + t.name : 'إضافة شعار النادي');
+        slot.style.border = t.logo_url ? '0' : '3px dashed ' + c;
+        slot.style.color = c;
+        slot.innerHTML = t.logo_url ? '<img src="' + esc(t.logo_url) + '" alt="' + esc(t.name) + '" class="h-full w-full object-contain">'
+          : '<i data-lucide="shield" class="h-12 w-12"></i><span class="px-3 text-sm font-extrabold leading-snug"><span dir="rtl" class="block">شعار ناديك الرسمي هنا</span><span class="block">Your Official Club Logo</span></span><span dir="rtl" class="px-3 text-[11px] text-neutral-500">اضغط لإضافة الشعار في البث التجريبي</span>';
+        icons();
+      }
+      function stats(s) {
+        following = s.following; follow.textContent = following ? 'Abonné ✓' : 'Suivre'; follow.setAttribute('aria-pressed', following); follow.disabled = false;
+        $('cl-clips').textContent = fmtN(s.clips); $('cl-views').textContent = fmtN(s.views);
+      }
+      paintLogo(); stats(r);
+      slot.onclick = function () {
+        if (canEdit) { file.value = ''; return file.click(); }
+        if (!t.logo_url) openModal(head('<i data-lucide="shield" class="h-5 w-5"></i>') + '<p dir="rtl" data-notr class="pb-2 text-center text-base font-bold leading-relaxed">هذه البوابة التجريبية مخصصة لإدارة النادي لتفعيل الهوية الرسمية</p>');
+      };
+      file.onchange = function () {
+        var f = file.files[0]; if (!f) return;
+        shrink(f).then(send).catch(function () { toast('تعذر قراءة هذه الصورة'); });
+      };
+      function send(blob) {
+        if (!clubKeys[slug]) return askKey(blob);
+        slot.disabled = true; toast('جاري رفع الشعار…');
+        fetch('/api/teams/' + slug + '/logo', { method: 'PUT', headers: { 'content-type': blob.type, 'x-admin-key': clubKeys[slug] }, body: blob })
+          .then(function (res) {
+            return res.json().catch(function () { return {}; }).then(function (j) {
+              if (res.status === 403) { delete clubKeys[slug]; return askKey(blob, j.error); }
+              if (!res.ok) return toast(j.error || 'تعذر رفع الشعار');
+              t.logo_url = j.logo_url; paintLogo(); toast('تم تحديث شعار النادي ✓');
+            });
+          }).catch(function () { toast('تعذر رفع الشعار، تحقق من الاتصال'); }).then(function () { slot.disabled = false; });
+      }
+      function askKey(blob, error) {
+        openModal(head('<span dir="rtl" data-notr>مفتاح إدارة النادي</span>') + '<form id="cl-key" dir="rtl" data-notr class="flex flex-col gap-3">' +
+          (error ? '<p class="text-sm font-bold text-red-400">' + esc(error) + '</p>' : '<p class="text-sm text-neutral-400">أدخل المفتاح الذي استلمه ناديك لتأكيد رفع الشعار.</p>') +
+          '<input id="cl-k" type="password" autocomplete="off" required class="' + inp + '" dir="ltr"><button class="' + btn + '">رفع الشعار</button></form>');
+        $('cl-key').onsubmit = function (e) { e.preventDefault(); clubKeys[slug] = $('cl-k').value.trim(); closeOverlay(); send(blob); };
+      }
+      follow.onclick = guard(function () { follow.disabled = true; api('PUT', '/api/teams/' + slug + '/follow', { on: !following }).then(stats).catch(function (e) { follow.disabled = false; fail(e); }); });
+      $('cl-pub').onclick = function () { openUpload(); };
+      (function load(before) {
+        api('GET', '/api/clips?team=' + slug + '&limit=30' + (before ? '&before=' + encodeURIComponent(before) : '')).then(function (res) {
+          if (!list.isConnected) return;
+          found = found.concat(res.clips);
+          list.innerHTML = (found.length ? '<div class="grid grid-cols-3 gap-2">' + found.map(tile).join('') + '</div>' : '<p>Aucune publication pour le moment.</p>') + (res.next ? '<button id="cl-more" class="' + btn2 + ' mt-3 w-full">Voir plus</button>' : '');
+          bindClips(list, found); icons();
+          if ($('cl-more')) $('cl-more').onclick = function () { this.disabled = true; load(res.next); };
+        }).catch(function () { if (list.isConnected) list.textContent = 'Chargement impossible. Vérifiez votre connexion.'; });
+      })();
+    }
+  }
+  // phone photos are large: keep the logo to 512 px, as PNG so transparency survives
+  function shrink(f) {
+    // قراءة الملف إلى الذاكرة أولاً: بعض المتصفحات تفشل في تحميل الصورة مباشرة من ملف المنتقي
+    return f.arrayBuffer().then(function (buf) { return decode(new Blob([buf], { type: f.type })); });
+  }
+  function decode(f) {
+    return new Promise(function (ok, ko) {
+      var img = new Image(), url = URL.createObjectURL(f);
+      img.onload = function () {
+        var k = Math.min(1, 512 / Math.max(img.naturalWidth, img.naturalHeight)), cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(img.naturalWidth * k)); cv.height = Math.max(1, Math.round(img.naturalHeight * k));
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+        cv.toBlob(function (b) { b ? ok(b) : ko(); }, 'image/png');
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); ko(); };
+      img.src = url;
+    });
+  }
+
   /* ================= router ================= */
   var ready = false;
   function setChrome(p) {
@@ -1542,7 +1644,7 @@ function withReturn(path) {
     var p = PATHN(), q = new URLSearchParams(location.search), m;
     var hs = /^\/hassania-agadir/.test(p);
     if (hs) try { sessionStorage.setItem(SRC_KEY, 'hassania-agadir'); } catch (e) { /* private mode */ }
-    $('mini-bar').hidden = hs || TEAM_PATH.test(p);
+    $('mini-bar').hidden = hs || TEAM_PATH.test(p) || !!clubSlug(p);
     hassaniaReturn(p, hs || TEAM_PATH.test(p));
     viewer = false; if (hideModalIfStale()) { /* no-op */ }
     if (p !== '/search' && p !== '/c' && !/^\/c\//.test(p)) { /* keep search text only on search */ }
@@ -1564,6 +1666,7 @@ function withReturn(path) {
     if (p === '/search') searchPage(q.get('q') || '');
     else if (TEAM_PATH.test(p)) teamPage();
     else if (p === '/clips') clipsPage();
+    else if (clubSlug(p)) clubPage(clubSlug(p));
     else if (p === '/messages') messagesPage();
     else if ((m = /^\/messages\/([^/]+)$/.exec(p))) threadPage(decodeURIComponent(m[1]));
     else if (p === '/profile' || p === '/profil') profilePage();
@@ -1611,7 +1714,7 @@ function withReturn(path) {
     published: function (c) {
       addClips([c], true); feedI = 0;
       // published from Hassania: stay there, with the link to the new clip
-      if (/^\/hassania-agadir/.test(PATHN()) || TEAM_PATH.test(PATHN())) { justPublished = c.id; return nav(PATHN(), { replace: true }); }
+      if (/^\/hassania-agadir/.test(PATHN()) || TEAM_PATH.test(PATHN()) || clubSlug(PATHN())) { justPublished = c.id; return nav(PATHN() + location.search, { replace: true }); }
       if (ov) nav('/', { replace: true });                 // the studio sheet was open: drop it and show the clip
       else { toast('Clip publié'); if (PATHN() === '/') { L = feedClips; idx = 0; shownId = null; show(0); } }
     },
