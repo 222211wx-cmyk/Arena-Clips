@@ -111,17 +111,12 @@
     'Chercher…': 'Cari…',
     'Fermer': 'Tutup',
     'Synchroniser avec AI / Robot': 'Sinkronkan dengan AI / Robot',
-    'Suivre': 'Ikuti',
-    'Abonné ✓': 'Mengikuti ✓',
     'Demandé': 'Diminta',
     'Tous': 'Semua',
-    'Vues': 'Tayangan',
     'Mode Officiel': 'Mode Resmi Klub',
     'Abonnés': 'Pengikut',
     'Abonnements': 'Mengikuti',
-    'Partager': 'Bagikan',
     'Enregistrer': 'Simpan',
-    'Voir plus': 'Lihat lainnya',
     'Voir tous les clips': 'Lihat semua klip',
     'Importer un clip': 'Unggah Video',
     'Se déconnecter': 'Keluar',
@@ -132,18 +127,49 @@
     'Message': 'Pesan',
     'Son': 'Suara',
     'Titre et légende': 'Judul dan keterangan',
-    'Retour aux Clips': 'Kembali ke Klip',
-    'Précédent': 'Sebelumnya',
-    'Suivant': 'Berikutnya',
     'Supprimer': 'Hapus',
     'Mon profil': 'Profil saya',
     'Aucun clip pour le moment. Appuyez sur Importer pour publier le premier.': 'Belum ada klip. Ketuk Unggah Video untuk menerbitkan yang pertama.',
-    'Titre, légende, #tag ou créateur': 'Judul, keterangan, #tagar atau kreator',
-    'Aucune publication pour le moment.': 'Belum ada publikasi.',
   };
+  // Club portals: [fr, en, ar, id]. Darija uses the Arabic text, the other languages the English one.
+  [
+    ['⚡ Diffusion démo en direct dédiée à', '⚡ Live interactive demo for', '⚡ بث تجريبي حي مخصص لـ', '⚡ Demo langsung khusus untuk'],
+    ['— Prêt pour le logo et le premier clip', '— Ready for your official logo & first clip', '— جاهز لرفع الشعار وأول مقطع فيديو', '— Siap unggah logo resmi & klip pertama'],
+    ['Votre logo officiel ici', 'Your Official Club Logo', 'شعار ناديك الرسمي هنا', 'Logo Resmi Klub Anda'],
+    ['Appuyez pour ajouter le logo en mode démo', 'Tap to upload club crest in live demo', 'اضغط لإضافة الشعار في البث التجريبي', 'Ketuk untuk mengunggah logo klub di demo langsung'],
+    ['Ce portail démo est réservé à la direction du club pour activer l’identité officielle', 'This demo portal is reserved for club management to activate official branding', 'هذه البوابة التجريبية مخصصة لإدارة النادي لتفعيل الهوية الرسمية', 'Portal demo ini khusus untuk manajemen klub guna mengaktifkan identitas resmi'],
+    ['Suivre', 'Follow', 'متابعة', 'Ikuti'],
+    ['Abonné ✓', 'Following ✓', 'متابَع ✓', 'Mengikuti ✓'],
+    ['Vues', 'Views', 'مشاهدات', 'Tayangan'],
+    ['Voir plus', 'See more', 'عرض المزيد', 'Lihat lainnya'],
+    ['Aucune publication pour le moment.', 'No publications yet.', 'لا توجد منشورات حالياً.', 'Belum ada publikasi saat ini.'],
+    ['Ajouter le logo du club', 'Add the club logo', 'إضافة شعار النادي', 'Tambahkan logo klub'],
+    ['Clé d’administration du club', 'Club admin key', 'مفتاح إدارة النادي', 'Kunci admin klub'],
+    ['Saisissez la clé reçue par votre club pour confirmer l’envoi du logo.', 'Enter the key your club received to confirm the logo upload.', 'أدخل المفتاح الذي استلمه ناديك لتأكيد رفع الشعار.', 'Masukkan kunci yang diterima klub Anda untuk mengonfirmasi unggahan logo.'],
+    ['Envoyer le logo', 'Upload logo', 'رفع الشعار', 'Unggah logo'],
+    ['Impossible de lire cette image', 'Could not read this image', 'تعذر قراءة هذه الصورة', 'Gambar ini tidak bisa dibaca'],
+    ['Envoi du logo…', 'Uploading logo…', 'جاري رفع الشعار…', 'Mengunggah logo…'],
+    ['Envoi du logo impossible', 'Logo upload failed', 'تعذر رفع الشعار', 'Gagal mengunggah logo'],
+    ['Logo du club mis à jour ✓', 'Club logo updated ✓', 'تم تحديث شعار النادي ✓', 'Logo klub diperbarui ✓'],
+    ['Envoi du logo impossible, vérifiez la connexion', 'Logo upload failed, check your connection', 'تعذر رفع الشعار، تحقق من الاتصال', 'Gagal mengunggah logo, periksa koneksi'],
+    ['Retour aux Clips', 'Back to Clips', 'العودة إلى المقاطع', 'Kembali ke Klip'],
+    ['Titre, légende, #tag ou créateur', 'Title, caption, #tag or creator', 'العنوان أو الوصف أو #وسم أو صانع المحتوى', 'Judul, keterangan, #tagar atau kreator'],
+    ['Précédent', 'Previous', 'السابق', 'Sebelumnya'],
+    ['Suivant', 'Next', 'التالي', 'Berikutnya'],
+    ['Partager', 'Share', 'مشاركة', 'Bagikan'],
+    ['Clip publié ✓', 'Clip published ✓', 'تم نشر المقطع ✓', 'Klip diterbitkan ✓'],
+    ['Chargement…', 'Loading…', 'جاري التحميل…', 'Memuat…'],
+    ['Chargement impossible. Vérifiez votre connexion.', 'Could not load. Check your connection.', 'تعذر التحميل. تحقق من الاتصال.', 'Gagal memuat. Periksa koneksi Anda.'],
+    ['Équipe introuvable.', 'Team not found.', 'الفريق غير موجود.', 'Tim tidak ditemukan.'],
+    ['Clé incorrecte.', 'Wrong key.', 'المفتاح غير صحيح.', 'Kunci salah.'],
+    ['↩ Page Hassania', '↩ Hassania page', '↩ صفحة الحسنية', '↩ Halaman Hassania'],
+    ['Retour à la page Hassania', 'Back to the Hassania page', 'العودة إلى صفحة الحسنية', 'Kembali ke halaman Hassania'],
+  ].forEach(function (r) {
+    D[r[0]] = C.map(function (c) { return c === 'ar' || c === 'ary' ? r[2] : c === 'id' ? r[3] : r[1]; });
+  });
   Object.keys(ID).forEach(function (fr) { (D[fr] || (D[fr] = []))[C.indexOf('id')] = ID[fr]; });
-  var cur = 'fr', subs = [];
-  try { var s = localStorage.getItem('lang'); if (s && LANGS.some(function (l) { return l[0] === s; })) cur = s; } catch (e) { /* private mode */ }
+  var cur = 'fr', chosen = false, subs = [];
+  try { var s = localStorage.getItem('lang'); if (s && LANGS.some(function (l) { return l[0] === s; })) { cur = s; chosen = true; } } catch (e) { /* private mode */ }
   var tr = function (fr) { if (cur === 'fr') return fr; var a = D[fr], i = C.indexOf(cur); return (a && a[i]) || fr; };
   var known = function (fr, t) { return t === fr || (D[fr] || []).indexOf(t) >= 0; };
   var norm = function (t) { return t.replace(/\s+/g, ' ').trim(); };
@@ -189,12 +215,17 @@
     var rtl = cur === 'ar' || cur === 'ary';
     ['page', 'modal', 'up-sheet'].forEach(function (id) { var e = document.getElementById(id); if (e) e.setAttribute('dir', rtl ? 'rtl' : 'ltr'); });
   }
-  function set(code) {
-    if (!LANGS.some(function (l) { return l[0] === code; })) return;
+  function use(code) {
     cur = code; hadOther = hadOther || code !== 'fr';
-    try { localStorage.setItem('lang', code); } catch (e) { /* ignore */ }
     pageDir(); apply([document.body]); subs.forEach(function (f) { f(code); });
   }
-  window.I18N = { LANGS: LANGS, get: function () { return cur; }, set: set, t: tr, onChange: function (f) { subs.push(f); }, name: function (c) { var l = LANGS.filter(function (x) { return x[0] === c; })[0]; return l ? l[1] : c; } };
+  function set(code) {
+    if (!LANGS.some(function (l) { return l[0] === code; })) return;
+    try { localStorage.setItem('lang', code); } catch (e) { /* ignore */ }
+    chosen = true; use(code);
+  }
+  // a page's default language (club pages): never stored, and never overrides the visitor's own choice
+  function suggest(code) { if (!chosen && code !== cur) use(code); }
+  window.I18N = { LANGS: LANGS, get: function () { return cur; }, set: set, suggest: suggest, t: tr, onChange: function (f) { subs.push(f); }, name: function (c) { var l = LANGS.filter(function (x) { return x[0] === c; })[0]; return l ? l[1] : c; } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
