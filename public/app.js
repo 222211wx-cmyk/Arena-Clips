@@ -1649,7 +1649,7 @@ function withReturn(path) {
     $('mini-bar').hidden = hs || TEAM_PATH.test(p) || !!clubSlug(p);
     hassaniaReturn(p, hs || TEAM_PATH.test(p));
     // club links open in the club's language until the visitor picks one with the language button
-    var clubLang = TEAM_PATH.test(p) ? 'fr' : { persib: 'id', persija: 'id', alnassr: 'ar', intermiami: 'en', alain: 'ar', barca: 'en' }[clubSlug(p)];
+    var clubLang = TEAM_PATH.test(p) ? 'fr' : { persib: 'id', persija: 'id', alnassr: 'ar', intermiami: 'en', alain: 'ar', barca: 'en', risingstars: 'en' }[clubSlug(p)];
     if (clubLang && window.I18N) I18N.suggest(clubLang);
     viewer = false; if (hideModalIfStale()) { /* no-op */ }
     if (p !== '/search' && p !== '/c' && !/^\/c\//.test(p)) { /* keep search text only on search */ }
