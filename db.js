@@ -206,7 +206,7 @@ ALTER TABLE clips.clips ADD COLUMN IF NOT EXISTS category text;
 ALTER TABLE clips.clips ADD COLUMN IF NOT EXISTS is_official boolean NOT NULL DEFAULT false;
 `;
 
-// Seeds the Hassania, Persib, Persija, Al-Nassr, Inter Miami, Al Ain, Barcelona, Rising Stars, Mohammed VI Academy and Amal Tiznit teams. Admin keys come only from *_ADMIN_KEY variables: there is no default, this code is readable.
+// Seeds the Hassania, Persib, Persija, Al-Nassr, Inter Miami, Al Ain, Barcelona, Rising Stars, Mohammed VI Academy, Amal Tiznit and Olympique Dcheira teams. Admin keys come only from *_ADMIN_KEY variables: there is no default, this code is readable.
 export async function initTeamsSchema(db) {
   const key = process.env.HASSANIA_ADMIN_KEY || '';
   await db.query(
@@ -233,6 +233,7 @@ const SEEDED_CLUBS = [
   { slug: 'risingstars', name: 'Rising Stars Sports Academy Dubai', type: 'academy', color: '#1E40AF', secondary: '#F59E0B', categories: ['U10 & U12 Squads', 'U14 & U17 Talents', 'Match Highlights & Drills'], keyEnv: 'RISINGSTARS_ADMIN_KEY' },
   { slug: 'amf', name: 'أكاديمية محمد السادس لكرة القدم - Académie Mohammed VI', type: 'academy', color: '#C1272D', secondary: '#006233', categories: ['تكوين النخبة (U13 - U18)', 'مباريات وبطولات', 'التنقيب والمواهب الجهوية'], keyEnv: 'AMF_ADMIN_KEY' },
   { slug: 'amaltiznit', name: 'الاتحاد الرياضي أمل تيزنيت - US Amal Tiznit', color: '#1D4ED8', secondary: '#FFFFFF', categories: ['أهداف وملخصات الفرسان', 'تصريحات وكواليس', 'مدرج أمل تيزنيت'], keyEnv: 'AMALTIZNIT_ADMIN_KEY' },
+  { slug: 'olympiquedcheira', name: 'أولمبيك الدشيرة - Olympique Dcheira', color: '#15803D', secondary: '#FFFFFF', categories: ['أهداف وملخصات الأولمبيك', 'تصريحات وكواليس', 'مدرج الدشيرة'], keyEnv: 'DCHEIRA_ADMIN_KEY' },
 ];
 
 export const DEFAULT_USER = { handle: 'qaisypro', display_name: 'El Qaisy Abdelmalik' };
