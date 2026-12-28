@@ -206,7 +206,7 @@ ALTER TABLE clips.clips ADD COLUMN IF NOT EXISTS category text;
 ALTER TABLE clips.clips ADD COLUMN IF NOT EXISTS is_official boolean NOT NULL DEFAULT false;
 `;
 
-// Seeds the Hassania, Persib, Persija and Al-Nassr teams. Admin keys come only from *_ADMIN_KEY variables: there is no default, this code is readable.
+// Seeds the Hassania, Persib, Persija, Al-Nassr and Inter Miami teams. Admin keys come only from *_ADMIN_KEY variables: there is no default, this code is readable.
 export async function initTeamsSchema(db) {
   const key = process.env.HASSANIA_ADMIN_KEY || '';
   await db.query(
@@ -227,6 +227,7 @@ const SEEDED_CLUBS = [
   { slug: 'persib', name: 'PERSIB Bandung', color: '#00529F', categories: ['Cuplikan & Gol', 'Wawancara & Latihan', 'Bobotoh Zone'], keyEnv: 'PERSIB_ADMIN_KEY' },
   { slug: 'persija', name: 'Persija Jakarta', color: '#DC2626', categories: ['Cuplikan & Gol', 'Wawancara & Latihan', 'Jakmania Zone'], keyEnv: 'PERSIJA_ADMIN_KEY' },
   { slug: 'alnassr', name: 'نادي النصر السعودي - Al-Nassr FC', color: '#FACC15', secondary: '#1E3A8A', categories: ['أهداف وملخصات العالمي', 'تصريحات وكواليس', 'مدرج الشمس'], keyEnv: 'ALNASSR_ADMIN_KEY' },
+  { slug: 'intermiami', name: 'Inter Miami CF', color: '#F7B5CD', secondary: '#111827', categories: ['Highlights & Goals', 'Training & Interviews', 'La Familia Fan Zone'], keyEnv: 'INTERMIAMI_ADMIN_KEY' },
 ];
 
 export const DEFAULT_USER = { handle: 'qaisypro', display_name: 'El Qaisy Abdelmalik' };
