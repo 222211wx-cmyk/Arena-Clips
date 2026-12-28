@@ -206,7 +206,7 @@ ALTER TABLE clips.clips ADD COLUMN IF NOT EXISTS category text;
 ALTER TABLE clips.clips ADD COLUMN IF NOT EXISTS is_official boolean NOT NULL DEFAULT false;
 `;
 
-// Seeds the Hassania, Persib, Persija, Al-Nassr, Inter Miami, Al Ain and Barcelona teams. Admin keys come only from *_ADMIN_KEY variables: there is no default, this code is readable.
+// Seeds the Hassania, Persib, Persija, Al-Nassr, Inter Miami, Al Ain, Barcelona and Rising Stars Academy teams. Admin keys come only from *_ADMIN_KEY variables: there is no default, this code is readable.
 export async function initTeamsSchema(db) {
   const key = process.env.HASSANIA_ADMIN_KEY || '';
   await db.query(
@@ -216,10 +216,10 @@ export async function initTeamsSchema(db) {
   for (const c of SEEDED_CLUBS) {
     const k = process.env[c.keyEnv] || '';
     await db.query(
-      `INSERT INTO clips.teams (slug, name, type, primary_color, secondary_color, categories, admin_key) VALUES ($1,$2,'team',$3,$6,$4::jsonb,$5)
+      `INSERT INTO clips.teams (slug, name, type, primary_color, secondary_color, categories, admin_key) VALUES ($1,$2,$7,$3,$6,$4::jsonb,$5)
        ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, type = EXCLUDED.type, primary_color = EXCLUDED.primary_color,
          secondary_color = EXCLUDED.secondary_color, categories = EXCLUDED.categories, admin_key = COALESCE(EXCLUDED.admin_key, clips.teams.admin_key)`,
-      [c.slug, c.name, c.color, JSON.stringify(c.categories), k ? crypto.createHash('sha256').update(k).digest('hex') : null, c.secondary || '#FFFFFF']);
+      [c.slug, c.name, c.color, JSON.stringify(c.categories), k ? crypto.createHash('sha256').update(k).digest('hex') : null, c.secondary || '#FFFFFF', c.type || 'team']);
   }
 }
 
@@ -230,6 +230,7 @@ const SEEDED_CLUBS = [
   { slug: 'intermiami', name: 'Inter Miami CF', color: '#F7B5CD', secondary: '#111827', categories: ['Highlights & Goals', 'Training & Interviews', 'La Familia Fan Zone'], keyEnv: 'INTERMIAMI_ADMIN_KEY' },
   { slug: 'alain', name: 'نادي العين الإماراتي - Al Ain FC', color: '#6D28D9', secondary: '#FFFFFF', categories: ['أهداف وملخصات الزعيم', 'تصريحات وكواليس', 'مدرج الأمة العيناوية'], keyEnv: 'ALAIN_ADMIN_KEY' },
   { slug: 'barca', name: 'FC Barcelona', color: '#A50044', secondary: '#004D98', categories: ['Highlights & Goals', 'La Masia & Training', 'Culers Fan Zone'], keyEnv: 'BARCA_ADMIN_KEY' },
+  { slug: 'risingstars', name: 'Rising Stars Sports Academy Dubai', type: 'academy', color: '#1E40AF', secondary: '#F59E0B', categories: ['U10 & U12 Squads', 'U14 & U17 Talents', 'Match Highlights & Drills'], keyEnv: 'RISINGSTARS_ADMIN_KEY' },
 ];
 
 export const DEFAULT_USER = { handle: 'qaisypro', display_name: 'El Qaisy Abdelmalik' };
