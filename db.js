@@ -206,7 +206,7 @@ ALTER TABLE clips.clips ADD COLUMN IF NOT EXISTS category text;
 ALTER TABLE clips.clips ADD COLUMN IF NOT EXISTS is_official boolean NOT NULL DEFAULT false;
 `;
 
-// Seeds the Hassania, Persib, Persija, Al-Nassr, Inter Miami, Al Ain, Barcelona and Rising Stars Academy teams. Admin keys come only from *_ADMIN_KEY variables: there is no default, this code is readable.
+// Seeds the Hassania, Persib, Persija, Al-Nassr, Inter Miami, Al Ain, Barcelona, Rising Stars and Mohammed VI Academy teams. Admin keys come only from *_ADMIN_KEY variables: there is no default, this code is readable.
 export async function initTeamsSchema(db) {
   const key = process.env.HASSANIA_ADMIN_KEY || '';
   await db.query(
@@ -231,6 +231,7 @@ const SEEDED_CLUBS = [
   { slug: 'alain', name: 'نادي العين الإماراتي - Al Ain FC', color: '#6D28D9', secondary: '#FFFFFF', categories: ['أهداف وملخصات الزعيم', 'تصريحات وكواليس', 'مدرج الأمة العيناوية'], keyEnv: 'ALAIN_ADMIN_KEY' },
   { slug: 'barca', name: 'FC Barcelona', color: '#A50044', secondary: '#004D98', categories: ['Highlights & Goals', 'La Masia & Training', 'Culers Fan Zone'], keyEnv: 'BARCA_ADMIN_KEY' },
   { slug: 'risingstars', name: 'Rising Stars Sports Academy Dubai', type: 'academy', color: '#1E40AF', secondary: '#F59E0B', categories: ['U10 & U12 Squads', 'U14 & U17 Talents', 'Match Highlights & Drills'], keyEnv: 'RISINGSTARS_ADMIN_KEY' },
+  { slug: 'amf', name: 'أكاديمية محمد السادس لكرة القدم - Académie Mohammed VI', type: 'academy', color: '#C1272D', secondary: '#006233', categories: ['تكوين النخبة (U13 - U18)', 'مباريات وبطولات', 'التنقيب والمواهب الجهوية'], keyEnv: 'AMF_ADMIN_KEY' },
 ];
 
 export const DEFAULT_USER = { handle: 'qaisypro', display_name: 'El Qaisy Abdelmalik' };
