@@ -505,7 +505,7 @@ export async function login(email, password) {
 // ---- the GDNA Arena account behind a local profile (see gdna.js) ----
 // Finds or creates the profile. `password` is only given after the person typed it: it lets an older Arena-Clips-only
 // account with the same e-mail be attached, and keeps the settings that ask for the password working.
-export async function linkGdna({ id, epoch, email, name, username }, password) {
+export async function linkGdna({ id, epoch, email, name, username, avatar }, password) {
   const mail = String(email || '').toLowerCase() || null;
   let row = (await pool.query('SELECT id, password_hash FROM clips.users WHERE gdna_id = $1', [id])).rows[0];
   if (!row && mail && password) {
@@ -527,6 +527,8 @@ export async function linkGdna({ id, epoch, email, name, username }, password) {
   }
   await pool.query('UPDATE clips.users SET gdna_id = $2, gdna_epoch = $3, password_hash = COALESCE($4, password_hash) WHERE id = $1',
     [row.id, id, epoch, password ? hashPw(password) : null]);
+  // one profile photo on both sites: GDNA's wins when there is one
+  if (avatar) await pool.query('UPDATE clips.users SET avatar_key = $2 WHERE id = $1', [row.id, avatar]);
   return (await pool.query(`SELECT ${USER_COLS} FROM clips.users WHERE id = $1`, [row.id])).rows[0];
 }
 export const setPassword = (userId, password) => pool.query('UPDATE clips.users SET password_hash = $2 WHERE id = $1', [userId, hashPw(password)]);

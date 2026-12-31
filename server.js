@@ -17,7 +17,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { firstRefusal, refuseTitle, refuseUsername } from './moderate.js';
 import * as db from './db.js';
 import * as gdna from './gdna.js';
-import { rank, allowance } from './discover.js';
+import * as shell from './gdna-shell.js';
 import { clientIp } from './client-ip.js';
 import { dbConfigured, migrate, getDefaultUserId, feed as dbFeed, clipById, upsertClip, knownKeys } from './db.js';
 
@@ -125,12 +125,15 @@ app.use((req, res, next) => {
   }
   next();
 });
-app.use(express.json({ limit: '4mb' }));
 app.use((req, res, next) => {
   Object.defineProperty(req, 'ip', { value: clientIp(req), configurable: true });
   gdna.visitor.run(req.ip, next);
 });
 gdna.useKeyStore(db.serverKey);
+app.use(shell.route);
+app.use(express.json({ limit: '4mb' }));
+// the body parser loses the async context of the visitor's address
+app.use((req, res, next) => gdna.visitor.run(req.ip, next));
 
 // Music playlist + AI (work without R2)
 app.get('/api/music', (req, res) => res.json({ tracks: searchMusic(String(req.query.q || '')) }));
@@ -273,7 +276,8 @@ api.get(['/extract/:id', '/publish/:id'], (req, res) => {
 });
 
 // Clip URLs: CDN when R2_PUBLIC_URL is set, otherwise short-lived signed R2 URLs.
-const mediaUrl = async (key, ver) => CDN ? `${CDN}/${key}${ver ? `?v=${ver}` : ''}` : getSignedUrl(s3, new GetObjectCommand({ Bucket: R2_BUCKET, Key: key }), { expiresIn: 3600 });
+// a photo set on GDNA is already an address (served through this domain)
+const mediaUrl = async (key, ver) => /^(https:\/\/|\/api\/)/.test(key) ? key : CDN ? `${CDN}/${key}${ver ? `?v=${ver}` : ''}` : getSignedUrl(s3, new GetObjectCommand({ Bucket: R2_BUCKET, Key: key }), { expiresIn: 3600 });
 const ver = (row) => Math.floor(new Date(row.created_at).getTime() / 1000);
 const present = async (row, vs = {}) => ({
   id: row.id, key: row.key,
@@ -282,7 +286,7 @@ const present = async (row, vs = {}) => ({
   poster: row.poster_key ? await mediaUrl(row.poster_key, ver(row)) : null,
   privacy: row.privacy, team: row.team_slug || null, category: row.category || null, official: !!row.is_official, title: row.title, description: row.description, comment: row.comment,
   music: row.music_name ? { id: row.music_id, name: row.music_name, artist: row.music_artist } : null,
-  author: { handle: row.handle, name: row.display_name, avatar: row.avatar_key && configured ? await mediaUrl(row.avatar_key) : null },
+  author: { handle: row.handle, name: row.display_name, avatar: row.avatar_key ? await mediaUrl(row.avatar_key) : null },
   tags: row.tags ? row.tags.split(' ') : [],
   likes: row.likes, comments: row.comments, saves: row.saves, shares: row.shares, views: row.views, allowDownload: row.allow_download !== false, trimStart: row.trim_start, trimEnd: row.trim_end, accessories: row.accessories ? row.accessories.split(' ') : [], overlayText: row.overlay_text || '', filter: row.fx_filter || '', watermark: !!row.watermark, createdAt: row.created_at,
   viewer: { liked: !!vs.liked, saved: !!vs.saved, following: !!vs.following, requested: !!vs.requested, favorited: !!vs.favorited },
@@ -293,7 +297,7 @@ const SID = 'sid';
 const sidOf = (req) => { const h = req.headers['x-sid']; return (typeof h === 'string' && /^[a-f0-9]{64}$/.test(h) ? h : null) || (/(?:^|;\s*)sid=([a-f0-9]{64})/.exec(req.headers.cookie || '') || [])[1] || null; };
 const secure = (req) => req.secure || req.headers['x-forwarded-proto'] === 'https';
 const setSid = (req, res, token) => { res.locals.sid = token; res.cookie(SID, token, { maxAge: 365 * 864e5, httpOnly: true, sameSite: secure(req) ? 'none' : 'lax', secure: secure(req), path: '/' }); };
-const presentUser = async (u) => u && ({ id: u.id, handle: u.handle, name: u.display_name, email: u.email, bio: u.bio, city: u.city, link: u.link, avatar: u.avatar_key && configured ? await mediaUrl(u.avatar_key) : null, settings: { notifications: u.notifications, private_profile: u.private_profile, allow_messages: u.allow_messages, language: u.language, prefs: u.prefs || {} } });
+const presentUser = async (u) => u && ({ id: u.id, handle: u.handle, name: u.display_name, email: u.email, bio: u.bio, city: u.city, link: u.link, avatar: u.avatar_key ? await mediaUrl(u.avatar_key) : null, shared_account: !!u.gdna_id, settings: { notifications: u.notifications, private_profile: u.private_profile, allow_messages: u.allow_messages, language: u.language, prefs: u.prefs || {} } });
 app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 app.use('/api', wrapMw(async (req) => {
   req.user = dbConfigured ? await db.userBySession(sidOf(req)) : null;
@@ -363,8 +367,11 @@ const finishGdna = async (req, res, r, password) => {
   if (r.status >= 300) return gdnaFail(res, r);
   keepDevice(req, res, r.cookies);
   if (r.data.status === 'device_verification') return res.json(r.data);
-  const who = await gdna.identityOf(r.cookies);
-  if (!who) return gdnaFail(res, { status: 502, data: {} });
+  // GDNA's session stays with this browser, so the shared tabs are already signed in.
+  const session = r.cookies['connect.sid'];
+  const who = session && (await gdna.call('/api/sso/identity', undefined, { 'connect.sid': session })).data;
+  if (!who?.id) return gdnaFail(res, { status: 502, data: {} });
+  shell.keepGdnaSession(req, res, session);
   return openSession(req, res, await db.linkGdna(who, password));
 };
 const emailOk = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) && v.length <= 200;
@@ -405,6 +412,8 @@ auth.post('/reset', throttle, relay('/api/auth/v2/forgot/reset', (b) => ({ reset
 auth.post('/logout', wrap(async (req, res) => {
   const u = req.user;
   await db.endSession(sidOf(req)); res.clearCookie(SID, { path: '/' });
+  const shared = cookie(req, 'connect.sid');
+  if (shared && gdna.GDNA) { await gdna.call('/api/auth/logout', {}, { 'connect.sid': shared }); res.clearCookie('connect.sid', { path: '/' }); }
   res.cookie('sso_off', String(Date.now()), { maxAge: 365 * 864e5, httpOnly: true, sameSite: 'lax', secure: secure(req), path: '/' });
   // also end this browser's GDNA session: the app follows `next`
   const next = gdna.GDNA && u?.gdna_id && (await gdna.up()) ? `${gdna.GDNA}/api/sso/logout?code=${await db.issueCode(u.id, 'logout')}` : null;
@@ -507,7 +516,7 @@ const profileOf = async (req, handle) => {
   if (!u) return null;
   // a private profile shows only avatar + name (and the follow-request button) until the owner accepts the visitor
   const me = req.user?.id === u.id, hidden = u.private_profile && !me && u.follow_status !== 'accepted';
-  const base = { handle: u.handle, name: u.display_name, me, private: hidden, privateProfile: u.private_profile, follow_status: u.follow_status || null, following_by_me: u.follow_status === 'accepted', requested: u.follow_status === 'pending', avatar: u.avatar_key && configured ? await mediaUrl(u.avatar_key) : null, _id: u.id };
+  const base = { handle: u.handle, name: u.display_name, me, private: hidden, privateProfile: u.private_profile, follow_status: u.follow_status || null, following_by_me: u.follow_status === 'accepted', requested: u.follow_status === 'pending', avatar: u.avatar_key ? await mediaUrl(u.avatar_key) : null, _id: u.id };
   if (hidden) return base;
   return { ...base, citizenId: `#${u.year}-${u.seq}`, verified: u.clips > 0, clips: u.clips, followers: u.followers, following: u.following, allowMessages: u.allow_messages, bio: u.bio, city: u.city, link: u.link, cover: u.cover_key && configured ? await mediaUrl(u.cover_key) : null };
 };
@@ -548,7 +557,16 @@ social.post('/contacts/activate', needUser, wrap(async (req, res) => {
   res.json({ activated: true, saved: rows.size, total: await db.activateContacts(req.user.id, rows) });
 }));
 social.get('/contacts', needUser, wrap(async (req, res) => res.json(await db.linkedContacts(req.user.id))));
-social.get('/me', wrap(async (req, res) => res.json({ user: await presentUser(req.user), unread: req.user ? await db.unreadCount(req.user.id) : 0 })));
+social.get('/me', wrap(async (req, res) => {
+  // signed in (or photo changed) on the shared side of this domain: follow it here
+  const who = cookie(req, 'sso_off') ? null : await shell.gdnaIdentity(req);
+  if (who) {
+    const u = await db.linkGdna(who);
+    if (!req.user || req.user.gdna_id !== who.id) setSid(req, res, await db.createSession(u.id));
+    req.user = u;
+  }
+  res.json({ user: await presentUser(req.user), unread: req.user ? await db.unreadCount(req.user.id) : 0 });
+}));
 social.get('/me/saved', needViewer, wrap(async (req, res) => res.json({ clips: await presentAll(req, await db.savedClips(req.viewer.id)) })));
 const MEDIA_EXT = { photo: { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif' }, video: { mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', m4v: 'video/mp4', '3gp': 'video/3gpp' }, pdf: { pdf: 'application/pdf' } };
 const MEDIA_MAX = { photo: 25 * 1048576, video: 500 * 1048576 };
@@ -700,8 +718,10 @@ social.post('/me/password', needUser, throttle, wrap(async (req, res) => {
     if (r.status >= 300) return res.status(r.status).json({ error: r.data.error || 'Changement impossible' });
     // the change bumps the account's credential epoch: read the new one so this device keeps its automatic sign-in
     const fresh = await gdna.call('/api/auth/v2/login', { identifier: req.user.email, password: next }, { gdna_device: g.gdna_device });
-    const who = await gdna.identityOf(fresh.cookies);
-    if (who) await db.linkGdna(who, next); else await db.setPassword(req.user.id, next);
+    const session = fresh.cookies['connect.sid'];
+    const who = session ? (await gdna.call('/api/sso/identity', undefined, { 'connect.sid': session })).data : null;
+    if (who?.id) shell.keepGdnaSession(req, res, session);
+    if (who?.id) await db.linkGdna(who, next); else await db.setPassword(req.user.id, next);
     return res.json({ ok: true });
   }
   if (!(await db.changePassword(req.user.id, cur, next))) return res.status(403).json({ error: 'Mot de passe actuel incorrect' });
@@ -726,6 +746,10 @@ social.delete('/me', needUser, wrap(async (req, res) => {
   const keys = await db.deleteAccount(req.user.id, String(req.body?.password || ''));
   if (!keys) return res.status(403).json({ error: 'Mot de passe incorrect' });
   res.clearCookie(SID, { path: '/' });
+  // or the shared sign-in would recreate this profile on the next page load
+  const shared = cookie(req, 'connect.sid');
+  if (shared && gdna.GDNA) { await gdna.call('/api/auth/logout', {}, { 'connect.sid': shared }); res.clearCookie('connect.sid', { path: '/' }); }
+  res.cookie('sso_off', String(Date.now()), ssoCookie(req, 365 * 864e5));
   if (configured) for (const Key of keys) s3.send(new DeleteObjectCommand({ Bucket: R2_BUCKET, Key })).catch(() => {});
   res.json({ ok: true });
 }));
@@ -809,19 +833,6 @@ api.get('/clips/:id/download', wrap(async (req, res) => {
   res.set('Cache-Control', 'no-store').redirect(302, url);
 }));
 
-// GDNA Arena posts and events to suggest inside the Hassania feed (see discover.js). Signed-in visitors only.
-let discovery = { at: 0, data: { posts: [], events: [] } };
-api.get('/discover', needDb, wrap(async (req, res) => {
-  res.set('Cache-Control', 'no-store');
-  if (!req.user || !gdna.GDNA) return res.json({ items: [] });
-  if (Date.now() - discovery.at > 5 * 60000) {
-    discovery.at = Date.now();
-    const r = await gdna.call('/api/discover');
-    if (r.status === 200) discovery.data = r.data;
-  }
-  const texts = await db.interestTexts(req.user.id);
-  res.json({ items: rank(discovery.data, texts).slice(0, allowance(texts.length)) });
-}));
 
 // Teams and associations. Pages exist for Hassania; the API serves any team in clips.teams.
 const teamSlug = (v) => (typeof v === 'string' && /^[a-z0-9-]{1,40}$/.test(v) ? v : null);
@@ -961,6 +972,7 @@ app.get('/api/config', async (req, res) => {
   res.json({ configured, db: dbConfigured, cdn: !!CDN, build: BUILD_ID, bucketOk: !!h.ok, error: h.ok ? undefined : h.error });
 });
 app.use('/api', api);
+app.use('/api', (req, res) => shell.proxy(req, res).catch((e) => { console.error(e); res.sendStatus(502); }));   // the rest of /api is GDNA's (shared tabs)
 app.use('/vendor/ffmpeg', express.static(nm('@ffmpeg/ffmpeg/dist/esm')));
 app.use('/vendor/core', express.static(nm('@ffmpeg/core/dist/esm')));
 const vars = { GDNA_URL: gdna.GDNA || '', BRAND_NAME, TAB_LABEL, CANONICAL_URL, BUILD_ID, SITE_URL: process.env.MAIN_SITE_URL || 'https://gdnaarena.app/' };
@@ -988,4 +1000,5 @@ app.use(express.static(path.join(__dirname, 'public'), { index: false, setHeader
 app.use(sendIndex);
 
 const port = process.env.PORT || 8080;
-app.listen(port, '0.0.0.0', () => console.log(`listening on ${port}, R2 ${configured ? 'configured' : 'NOT configured'}`));
+app.listen(port, '0.0.0.0', () => console.log(`listening on ${port}, R2 ${configured ? 'configured' : 'NOT configured'}`))
+  .on('upgrade', (req, socket, head) => shell.upgrade(req, socket, head).catch(() => socket.destroy()));
