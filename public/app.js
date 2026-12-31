@@ -1,10 +1,4 @@
 /* Arena Clips front end: one page, History-API router, every action stored through /api (Postgres). */
-// Tells GDNA Arena which Hassania page to offer the way back to.
-function withReturn(path) {
-  var back = null;
-  try { back = sessionStorage.getItem('arena.back'); } catch (e) { /* private mode */ }
-  return back ? path + (path.indexOf('?') < 0 ? '?' : '&') + 'arena_back=' + encodeURIComponent(location.origin + back) : path;
-}
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -38,7 +32,6 @@ function withReturn(path) {
     if (!PFX || /^[a-z][a-z0-9+.-]*:|^\/\//i.test(path) || path.slice(0, PFX.length).toLowerCase() === PFX.toLowerCase() && /^[/?#]|^$/.test(path.slice(PFX.length))) return path;
     return path === '/' ? PFX : PFX + (path.charAt(0) === '/' ? path : '/' + path);
   };
-  var SITE = (document.querySelector('meta[name=arena-site]') || {}).content || 'https://gdnaarena.app/';
 
   /* ================= helpers ================= */
   var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
@@ -1389,7 +1382,11 @@ function withReturn(path) {
       '<div id="ed-err" role="alert" class="min-h-[18px] text-sm text-red-400"></div><div class="flex gap-2"><button type="button" id="ed-x" class="' + btn2 + ' flex-1">Annuler</button><button id="ed-go" class="' + btn + ' flex-1">Enregistrer</button></div></form>');
     function pick(inpId, fn) { $(inpId).onchange = function () { var f = this.files && this.files[0]; if (!f) return; if (!/^(jpg|png|webp|gif)$/.test((EXT[f.type] || ((/\.([a-z0-9]+)$/i.exec(f.name) || [])[1] || '')).toLowerCase().replace('jpeg', 'jpg'))) { this.value = ''; return toast('Format non supporté. Utilisez JPG, PNG, WebP ou GIF.'); } fn(f, URL.createObjectURL(f)); }; }
     // the photo is sent to R2 and saved on the profile (DB) right at selection; errors are shown
-    function sendNow(slot, f0, k) { toast('Envoi de la photo…'); return snap(f0).then(function (f) { return putFile(slot, f); }).then(function (key) { var d = {}; d[k] = key; return api('PATCH', '/api/me', d); }).then(function () { if (slot === 'avatar') avatarFile = null; else coverFile = null; toast('Photo enregistrée'); return refreshMe(); }).catch(function (e) { toast((e && e.message) || 'Envoi impossible'); }); }
+    function sharedPhoto(f) {
+      var d = new FormData(); d.append('image', f);
+      return fetch('/api/citizen-profiles/me/media?kind=avatar', { method: 'POST', credentials: 'same-origin', body: d }).then(function (r) { if (!r.ok) throw new Error('Envoi impossible'); });
+    }
+    function sendNow(slot, f0, k) { toast('Envoi de la photo…'); return snap(f0).then(function (f) { if (slot === 'avatar' && me.shared_account) return sharedPhoto(f); return putFile(slot, f).then(function (key) { var d = {}; d[k] = key; return api('PATCH', '/api/me', d); }); }).then(function () { if (slot === 'avatar') avatarFile = null; else coverFile = null; toast('Photo enregistrée'); return refreshMe(); }).catch(function (e) { toast((e && e.message) || 'Envoi impossible'); }); }
     pick('ed-avf', function (f, url) { avatarFile = f; $('ed-av').innerHTML = '<img src="' + url + '" alt="" class="h-full w-full object-cover">'; sendNow('avatar', f, 'avatar_key'); });
     pick('ed-cvf', function (f, url) { coverFile = f; var i = $('ed-cv'); i.src = url; i.classList.remove('hidden'); sendNow('cover', f, 'cover_key'); });
     $('ed-x').onclick = function () { profilePage(); };
@@ -1433,18 +1430,6 @@ function withReturn(path) {
     if (!m) return '';
     var s = H_SECTIONS.find(function (x) { return x[0] === m[1]; });
     return '#hassania' + (s ? '_' + s[0] + (s[3] && m[2] ? '_' + m[2] : '') : '');
-  }
-  // A suggestion from GDNA Arena. It opens there in a new tab, already signed in (/api/sso/pull); this page stays.
-  function suggestion(x) {
-    var path = x.kind === 'event' ? '/events' : '/social?post=' + encodeURIComponent(x.id);
-    var src = x.mediaUrl ? (x.mediaUrl.charAt(0) === '/' ? GDNA + x.mediaUrl : x.mediaUrl) : '';
-    var media = !/^https?:/.test(src) ? '' : /\.(mp4|webm|mov)(\?|$)/i.test(src) || x.mediaType === 'video'
-      ? '<video src="' + esc(src) + '#t=0.1" muted playsinline preload="metadata" class="h-44 w-full bg-black object-cover"></video>'
-      : '<img src="' + esc(src) + '" alt="" loading="lazy" onerror="this.remove()" class="h-44 w-full object-cover">';
-    var title = x.kind === 'event' ? x.title : x.content || 'Publication de ' + x.username;
-    var sub = x.kind === 'event' ? [String(x.eventDate).slice(0, 10).split('-').reverse().join('/'), x.location].filter(Boolean).join(' · ') : x.username;
-    return '<a data-suggestion href="' + esc(GDNA + '/api/sso/pull?next=' + encodeURIComponent(withReturn(path))) + '" target="_blank" rel="noopener" class="col-span-3 block overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900">' + media +
-      '<div class="p-3"><div class="text-[10px] font-bold uppercase tracking-wider text-neutral-400">Suggestion · ' + (x.kind === 'event' ? 'Événement' : 'Publication') + '</div><div class="line-clamp-2 text-sm font-bold text-white" data-notr>' + esc(title) + '</div><div class="truncate text-xs text-neutral-400" data-notr>' + esc(sub) + '</div></div></a>';
   }
   var justPublished = '';
 
@@ -1500,8 +1485,6 @@ function withReturn(path) {
     $('h-pub').onclick = function () { openUpload(); };
     if (me) { $('h-me').onclick = function () { nav('/profile'); }; $('h-out').onclick = logout; }
     else $('h-in').onclick = function () { askAuth('login-choice'); };
-    // the main list and Vidéo also carry a few suggestions, placed after clips, never first when there are clips
-    var suggested = me && (!s || s[0] === 'video') ? fetch('/api/discover').then(function (r) { return r.ok ? r.json() : { items: [] }; }).then(function (r) { return r.items; }).catch(function () { return []; }) : Promise.resolve([]);
     var found = [], list = $('h-list'), wanted = tag;
     (function load(before) {
       fetch('/api/clips?limit=30&q=' + encodeURIComponent(wanted) + (before ? '&before=' + encodeURIComponent(before) : ''), { cache: 'no-store' })
@@ -1509,14 +1492,10 @@ function withReturn(path) {
           if (!list.isConnected) return;
           found = found.concat(r.clips.filter(function (x) { return x.tags.some(function (t) { return t === wanted || t.indexOf(wanted + '_') === 0; }); }));
           if (!found.length && r.next) return load(r.next);
-          suggested.then(function (extra) {
-          if (!list.isConnected) return;
           var cells = found.map(tile);
-          extra.forEach(function (x, i) { cells.splice(Math.min(3 + i * 7, cells.length), 0, suggestion(x)); });
           list.innerHTML = (cells.length ? '<div class="grid grid-cols-3 gap-2">' + cells.join('') + '</div>' : '') + (found.length ? '' : '<p class="mt-2">Aucune publication pour le moment.</p>') + (r.next ? '<button id="h-more" class="' + btn2 + ' mt-3 w-full">Voir plus</button>' : '');
           bindClips(list, found); icons();
           if ($('h-more')) $('h-more').onclick = function () { this.disabled = true; load(r.next); };
-          });
         }).catch(function () { if (list.isConnected) list.textContent = 'Chargement impossible. Vérifiez votre connexion.'; });
     })();
   }
@@ -1646,7 +1625,6 @@ function withReturn(path) {
     var p = PATHN(), q = new URLSearchParams(location.search), m;
     var hs = /^\/hassania-agadir/.test(p);
     if (hs) try { sessionStorage.setItem(SRC_KEY, 'hassania-agadir'); } catch (e) { /* private mode */ }
-    $('mini-bar').hidden = hs || TEAM_PATH.test(p) || !!clubSlug(p);
     hassaniaReturn(p, hs || TEAM_PATH.test(p));
     // club links open in the club's language until the visitor picks one with the language button
     var clubLang = TEAM_PATH.test(p) ? 'fr' : { persib: 'id', persija: 'id', alnassr: 'ar', intermiami: 'en', alain: 'ar', barca: 'en', risingstars: 'en', amf: 'fr', amaltiznit: 'ar', olympiquedcheira: 'ar', raja: 'ar' }[clubSlug(p)];
@@ -1698,8 +1676,8 @@ function withReturn(path) {
 
   /* chrome: Home, logo, back, close, bottom nav */
   $('b-home').onclick = function () { nav('/'); };
-  // fixed tab title: always shown and active; already on /Arena-Clips it stays on the tab, otherwise it opens gdnaarena.app/Arena-Clips
-  $('tab-clips').onclick = function () { if (/^\/arena-clips(\/|$)/i.test(location.pathname)) { /* already on the tab: stay */ } else location.href = SITE.replace(/\/?$/, '/') + 'Arena-Clips'; };
+  // fixed tab title: the Clips feed of this site (never a jump to another domain)
+  $('tab-clips').onclick = function () { if (!/^\/arena-clips(\/|$)/i.test(location.pathname)) nav('/'); };
 
   $('b-lang').onclick = languagePicker;
   document.querySelectorAll('.tab').forEach(function (t) {
@@ -1836,8 +1814,10 @@ function showTab(tab){
 
 
 
+// SRV / STR / C&M open on this same domain (/z/…, served through our server); their back button returns to this page.
 function openFrame(url){
-  var gdna = (document.querySelector('meta[name="arena-gdna"]') || {}).content;
-  if (!gdna) return window.__arena.toast('Indisponible pour le moment');
-  location.assign(gdna + '/api/sso/pull?next=' + encodeURIComponent(withReturn(url)));
+  if (!(document.querySelector('meta[name="arena-gdna"]') || {}).content) return window.__arena.toast('Indisponible pour le moment');
+  try { sessionStorage.setItem('origin_site', 'zenith'); sessionStorage.setItem('origin_return', location.pathname + location.search); } catch (e) { /* private mode */ }
+  document.cookie = 'origin_site=zenith; path=/; SameSite=Lax';
+  location.assign('/z' + url + '?origin_site=zenith');
 }

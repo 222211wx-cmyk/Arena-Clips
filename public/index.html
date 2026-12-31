@@ -58,7 +58,7 @@
   #hdr.bare #search-form{display:none}
   #hdr{position:fixed;top:0;left:0;right:0;margin:0 auto;max-width:480px;z-index:9999}
   #phone{height:var(--vh,100dvh)}
-  #hdr.bare ~ #b-set{top:calc(env(safe-area-inset-top) + 50px)}
+  #hdr.bare ~ #b-set{top:calc(env(safe-area-inset-top,0px) + 54px)}
   #page{padding-top:32px!important}
   #vid,#vid2{transform-origin:center center}
   .invisible{visibility:hidden}
@@ -110,7 +110,7 @@
     </div>
   </header>
   <!-- Settings button: top-left, directly above T (replaces the old vertical ellipsis) -->
-  <button id="b-set" aria-label="Paramètres" title="Paramètres" class="absolute left-[54px] top-[calc(env(safe-area-inset-top)+96px)] z-[10000] flex h-10 w-10 items-center justify-center rounded-full bg-white/25 ring-2 ring-white/70 shadow-lg"><i data-lucide="settings" class="h-5 w-5 text-white"></i></button>
+  <button id="b-set" aria-label="Paramètres" title="Paramètres" class="absolute left-[6px] top-[calc(env(safe-area-inset-top)+106px)] z-[10000] flex h-10 w-10 items-center justify-center rounded-full bg-white/25 ring-2 ring-white/70 shadow-lg"><i data-lucide="settings" class="h-5 w-5 text-white"></i></button>
   <button id="r-snd" aria-label="Son" class="rail-btn absolute right-3 top-[calc(env(safe-area-inset-top)+112px)] z-[30] flex h-9 w-9 items-center justify-center rounded-full bg-black/45"><i data-lucide="volume-x" class="h-5 w-5"></i></button>
   <button id="replay" hidden aria-label="Revoir" class="absolute left-1/2 top-[42%] z-[30] flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full bg-black/70 px-6 py-3 text-base font-extrabold ring-1 ring-white/40"><i data-lucide="rotate-ccw" class="h-5 w-5"></i>Revoir</button>
 
@@ -147,10 +147,10 @@
   </section>
 
 
-  <button id="hs-back" hidden dir="auto" aria-label="Retour à la page Hassania">↩ Page Hassania</button>
 
   <!-- Mini-bar between trash (left) and eye (right) -->
   <div id="mini-bar">
+    <button id="hs-back" hidden dir="auto" aria-label="Retour à la page Hassania">↩ Page Hassania</button>
     <button onclick="openFrame('/services')">SRV</button>
     <button onclick="openFrame('/shop')">STR</button>
     <button onclick="openFrame('/messages')">C&M</button>
@@ -323,12 +323,16 @@
   console.log("Arena-Clips مربوط بالوحش ✅");
 </script>                                                  
 <style>
-#mini-bar{position:fixed;bottom:72px;left:56px;right:56px;display:flex;justify-content:center;gap:8px;z-index:9999}
+/* one row under the header: back (when there is a page to go back to), SRV, STR, C&M */
+#mini-bar{position:fixed;top:calc(env(safe-area-inset-top,0px) + 104px);left:0;right:0;margin:0 auto;max-width:480px;display:flex;justify-content:center;align-items:center;gap:6px;padding:0 8px;z-index:46}
+/* on the feed the left and right rails run beside this row */
+#hdr.bare ~ #mini-bar{top:calc(env(safe-area-inset-top,0px) + 96px);padding:0 46px 0 52px}
+#hdr.bare ~ #mini-bar button{padding:8px 10px;font-size:12px}
 body:has(#modal:not([hidden])) #mini-bar,body:has(#up-sheet:not([hidden])) #mini-bar{display:none}
-#mini-bar button{border:1px solid #333;background:#111;color:#fff;padding:8px 14px;border-radius:20px;font-weight:700;font-size:13px}
-#hs-back{position:fixed;top:calc(env(safe-area-inset-top,0px) + 122px);left:50%;transform:translateX(-50%);z-index:46;white-space:nowrap;border:0;background:#c8102e;color:#fff;padding:9px 18px;border-radius:20px;font-weight:800;font-size:14px;box-shadow:0 2px 10px rgba(0,0,0,.5)}
-body:has(#modal:not([hidden])) #hs-back,body:has(#up-sheet:not([hidden])) #hs-back{display:none}
-body.has-hs-back #page:not([hidden]){padding-top:64px!important}
+#mini-bar button{flex:none;white-space:nowrap;border:1px solid #333;background:#111;color:#fff;padding:8px 12px;border-radius:20px;font-weight:700;font-size:13px}
+#mini-bar #hs-back{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;border:0;background:#c8102e;font-weight:800;box-shadow:0 2px 10px rgba(0,0,0,.5)}
+#mini-bar #hs-back[hidden]{display:none}
+#page:not([hidden]){padding-top:160px!important}
 #gdna-frame{position:fixed;inset:0;background:#fff;z-index:9998;display:none}
 #gdna-frame iframe{width:100%;height:100%;border:none}
 </style>

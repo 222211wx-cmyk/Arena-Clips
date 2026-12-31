@@ -11,7 +11,7 @@ let signingKey = null, loadKey = null;
 export const useKeyStore = (fn) => { loadKey = fn; };
 const key = () => (signingKey ??= loadKey().then((pem) => crypto.createPrivateKey(pem)).catch((e) => { signingKey = null; throw e; }));
 export const publicKey = async () => crypto.createPublicKey(await key()).export({ type: 'spki', format: 'pem' });
-async function visitorHeader() {
+export async function visitorHeader() {
   const ip = visitor.getStore();
   if (!ip || !loadKey) return {};
   try {
@@ -39,12 +39,3 @@ export const up = () => {
   if (Date.now() - seen.at > 30000) seen = { at: Date.now(), ok: fetch(`${GDNA}/api/healthz`, { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false) };
   return seen.ok;
 };
-
-/** A finished GDNA sign-in gave us a session cookie: read who it is, then close that temporary session. */
-export async function identityOf(cookies) {
-  const sid = cookies['connect.sid'];
-  if (!sid) return null;
-  const who = await call('/api/sso/identity', undefined, { 'connect.sid': sid });
-  await call('/api/auth/logout', {}, { 'connect.sid': sid });
-  return who.status === 200 ? who.data : null;
-}
