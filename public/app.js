@@ -1625,6 +1625,7 @@
     var p = PATHN(), q = new URLSearchParams(location.search), m;
     var hs = /^\/hassania-agadir/.test(p);
     if (hs) try { sessionStorage.setItem(SRC_KEY, 'hassania-agadir'); } catch (e) { /* private mode */ }
+    $('mini-bar').hidden = hs || TEAM_PATH.test(p) || !!clubSlug(p);
     hassaniaReturn(p, hs || TEAM_PATH.test(p));
     // club links open in the club's language until the visitor picks one with the language button
     var clubLang = TEAM_PATH.test(p) ? 'fr' : { persib: 'id', persija: 'id', alnassr: 'ar', intermiami: 'en', alain: 'ar', barca: 'en', risingstars: 'en', amf: 'fr', amaltiznit: 'ar', olympiquedcheira: 'ar', raja: 'ar' }[clubSlug(p)];
