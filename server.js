@@ -361,7 +361,8 @@ const strictThrottle = (req, res, next) => strictPerIp(req.ip) ? next() : tooMan
 const auth = express.Router();
 auth.use(needDb);
 const SOURCES = ['hassania-agadir'];
-const gdevOf = (req) => (/(?:^|;\s*)gdev=([^;]+)/.exec(req.headers.cookie || '') || [])[1];
+// gdna_device is what a sign-in made inside C&M, SRV or STR leaves: the same trusted device, so no new code
+const gdevOf = (req) => (/(?:^|;\s*)gdev=([^;]+)/.exec(req.headers.cookie || '') || /(?:^|;\s*)gdna_device=([^;]+)/.exec(req.headers.cookie || '') || [])[1];
 const keepDevice = (req, res, cookies) => { if (cookies.gdna_device) res.cookie(gdna.DEVICE, cookies.gdna_device, { maxAge: 400 * 864e5, httpOnly: true, sameSite: 'lax', secure: secure(req), path: '/' }); };
 const asGdna = (req, extra = {}) => ({ gdna_device: gdevOf(req), ...extra });
 const gdnaFail = (res, r) => res.status(r.status >= 400 ? r.status : 502).json({ error: r.data.code || 'SERVER_ERROR', code: r.data.code || 'SERVER_ERROR' });
