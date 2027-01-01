@@ -164,7 +164,6 @@
     ['Amis', 'Friends', 'الأصدقاء', 'Teman'],
     ['Utilisateurs', 'Users', 'المستخدمون', 'Pengguna'],
     ['Ma page', 'My page', 'صفحتي', 'Halaman saya'],
-    ['Ouvrir C&M', 'Open C&M', 'فتح C&M', 'Buka C&M'],
     ['Envoyer à un ami', 'Send to a friend', 'إرسال إلى صديق', 'Kirim ke teman'],
     ['Publier la vidéo sur mon profil', 'Publish the video on my profile', 'انشر الفيديو في صفحتي', 'Terbitkan video di profil saya'],
     ['Nom ou @pseudo', 'Name or @username', 'الاسم أو @المستخدم', 'Nama atau @pengguna'],
