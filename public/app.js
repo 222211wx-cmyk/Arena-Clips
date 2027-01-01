@@ -503,29 +503,12 @@
       a.onclick = function () { var n = a.dataset.net; if (n === 'instagram' || n === 'tiktok' || (n === 'messenger' && a.protocol === 'https:')) copyText(url); rec(n); };
     });
   }
-  // Inside the app: a private message. The server refuses when the member does not accept messages.
+  // Sending to a friend happens in the shared C&M (GDNA Arena's chats), with the text waiting to be sent.
+  function openMessages(text) { openFrame('/messages?text=' + encodeURIComponent(text)); }
   function sendToMember(c, url, text, rec) {
-    var content = url ? text + ' ' + url : text;
-    openModal(head('Envoyer à un membre') + '<div class="mb-3 max-h-24 overflow-y-auto whitespace-pre-wrap break-all rounded-xl bg-neutral-800 px-3 py-2 text-sm text-neutral-300">' + esc(content) + '</div><form id="sm" class="mb-3 flex gap-2" action="javascript:void(0)"><input id="sm-h" maxlength="80" autocomplete="off" autocapitalize="off" placeholder="@pseudo" class="' + field + '"><button class="' + btn + '">Envoyer</button></form><div id="sm-l" class="flex max-h-[45vh] flex-col gap-2 overflow-y-auto"></div>');
-    function send(h) {
-      h = h.trim().replace(/^@/, ''); if (!h) return;
-      api('POST', '/api/messages', { to: h, clip: c ? c.id : null, body: content }).then(function () { if (rec) rec('message'); closeOverlay(); toast('Envoyé à @' + h); }).catch(fail);
-    }
-    $('sm').onsubmit = function (e) { e.preventDefault(); send($('sm-h').value); };
-    var recent = [], timer = 0;
-    function show(people) {
-      var list = $('sm-l'); if (!list) return;
-      list.innerHTML = people.map(function (m) { return '<button type="button" data-to="' + esc(m.handle) + '" class="' + btn2 + ' text-left">' + esc(m.name) + ' <span class="font-normal text-neutral-400">@' + esc(m.handle) + '</span></button>'; }).join('');
-      list.querySelectorAll('[data-to]').forEach(function (b) { b.onclick = function () { send(b.dataset.to); }; });
-    }
-    // typing a name finds the member, so nobody has to know the exact @handle
-    $('sm-h').oninput = function () {
-      clearTimeout(timer);
-      var q = $('sm-h').value.trim().replace(/^@/, '');
-      if (q.length < 2) return show(recent);
-      timer = setTimeout(function () { api('GET', '/api/members?q=' + encodeURIComponent(q)).then(function (r) { if ($('sm-h') && $('sm-h').value.trim().replace(/^@/, '') === q) show(r.members); }).catch(function () { /* the exact @handle still works */ }); }, 250);
-    };
-    api('GET', '/api/messages').then(function (r) { recent = r.conversations; if ($('sm-h') && !$('sm-h').value) show(recent); }).catch(function () { /* no conversations yet: type the name */ });
+    if (rec) rec('message');
+    closeOverlay();
+    openMessages(url ? text + ' ' + url : text);
   }
   // message text with links to this site made clickable (other addresses stay plain text)
   function linked(t) {
@@ -1241,32 +1224,16 @@
       '<div class="mb-3 max-h-24 overflow-y-auto whitespace-pre-wrap break-all rounded-xl bg-neutral-800 px-3 py-2 text-sm text-neutral-300">' + esc(t) + '</div>' +
       (video ? '<div id="sp-page" class="mb-2">' + row('', 'Ma page', 'Publier la vidéo sur mon profil', me.name, me.avatar) + '</div>' : '') +
       '<div id="sp-me" class="mb-4">' + row(me.handle, 'Pour moi', 'Garder dans mes messages', me.name) + '</div>' +
-      '<input id="sp-q" maxlength="80" autocomplete="off" autocapitalize="off" placeholder="Nom ou @pseudo" class="' + field + ' mb-3 w-full"><div id="sp-l" class="flex flex-col gap-2"></div>');
-    var everyone = [], timer = 0, busy = false;
+      '<div id="sp-cm">' + row('', 'Envoyer à un ami', 'C&M', 'C M') + '</div>');
+    var busy = false;
     function send(h) {
       if (busy) return; busy = true;
       api('POST', '/api/messages', { to: h, body: t }).then(function () { dropShared(); toast('Envoyé ✓'); nav('/messages/' + encodeURIComponent(h), { replace: true }); }).catch(function (e) { busy = false; fail(e); });
     }
-    function bind(el) { el.querySelectorAll('[data-to]').forEach(function (b) { b.onclick = function () { send(b.dataset.to); }; }); }
-    function show(people) {
-      var l = $('sp-l'); if (!l) return;
-      var group = function (title, list) { return list.length ? '<h3 class="text-sm font-extrabold">' + title + '</h3>' + list.map(function (m) { return row(m.handle, m.name, '@' + m.handle, null, m.avatar); }).join('') : ''; };
-      var others = people.filter(function (m) { return m.handle !== me.handle; });
-      l.innerHTML = group('Amis', others.filter(function (m) { return m.friend; })) + group('Utilisateurs', others.filter(function (m) { return !m.friend; }));
-      bind(l);
-    }
-    bind($('sp-me'));
+    $('sp-me').firstChild.onclick = function () { send(me.handle); };
+    $('sp-cm').firstChild.onclick = function () { dropShared(); openMessages(t); };
     if (video) $('sp-page').firstChild.onclick = function () { publishOnMyPage(video, this); };
     $('sp-x').onclick = function () { dropShared(); render(); };
-    // Enter sends to an exact @handle, the same as picking it in the list
-    $('sp-q').onkeydown = function (e) { var h = e.target.value.trim().replace(/^@/, ''); if (e.key === 'Enter' && h) send(h); };
-    $('sp-q').oninput = function () {
-      clearTimeout(timer);
-      var q = $('sp-q').value.trim().replace(/^@/, '');
-      if (q.length < 2) return show(everyone);
-      timer = setTimeout(function () { api('GET', '/api/members?q=' + encodeURIComponent(q)).then(function (r) { if ($('sp-q') && $('sp-q').value.trim().replace(/^@/, '') === q) show(r.members.map(function (m) { m.friend = everyone.some(function (p) { return p.friend && p.handle === m.handle; }); return m; })); }).catch(function () { /* Enter still works */ }); }, 250);
-    };
-    api('GET', '/api/share-targets').then(function (r) { everyone = r.people; if ($('sp-q') && !$('sp-q').value) show(everyone); }).catch(function () { /* list unavailable: type the name */ });
   }
   // the shared video becomes a clip on my own profile: fetch it from our file host and open the studio with it
   var toMyPage = false;
@@ -1921,5 +1888,5 @@ function openFrame(url){
   if (window.__arena.linkShared(function () { openFrame(url); }, /^\/messages/.test(url))) return;
   try { sessionStorage.setItem('origin_site', 'zenith'); sessionStorage.setItem('origin_return', location.pathname + location.search); } catch (e) { /* private mode */ }
   document.cookie = 'origin_site=zenith; path=/; SameSite=Lax';
-  location.assign('/z' + url + '?origin_site=zenith');
+  location.assign('/z' + url + (url.indexOf('?') < 0 ? '?' : '&') + 'origin_site=zenith');
 }
