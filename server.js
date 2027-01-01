@@ -18,6 +18,9 @@ import { firstRefusal, refuseTitle, refuseUsername } from './moderate.js';
 import * as db from './db.js';
 import * as gdna from './gdna.js';
 import * as shell from './gdna-shell.js';
+import * as titan from './titan.js';
+import { Readable } from 'node:stream';
+import { Upload } from '@aws-sdk/lib-storage';
 import { clientIp } from './client-ip.js';
 import { dbConfigured, migrate, getDefaultUserId, feed as dbFeed, clipById, upsertClip, knownKeys } from './db.js';
 
@@ -156,7 +159,7 @@ app.post('/api/audio/upload', audioUser, wrap(async (req, res) => {
 }));
 app.post('/api/audio/fetch', audioUser, wrap(async (req, res) => { try { res.json(await aud.saveFromUrl(req.body?.url, req.user.id)); } catch (e) { res.status(e.status || 500).json({ error: e.message }); } }));
 const api = express.Router();
-api.use(['/upload-url', '/poster-url', '/upload', '/upload-complete', '/extract', '/publish'], (req, res, next) => (req.user ? next() : res.status(401).json({ error: 'Connexion requise', code: 'auth' })));
+api.use(['/upload-url', '/poster-url', '/upload', '/upload-complete', '/extract', '/publish', '/titan'], (req, res, next) => (req.user ? next() : res.status(401).json({ error: 'Connexion requise', code: 'auth' })));
 api.use((req, res, next) => configured ? next()
   : res.status(503).json({ error: 'R2 non configuré: R2_ACCOUNT_ID (ou R2_ENDPOINT), R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET' }));
 
@@ -179,6 +182,33 @@ api.post('/upload-url', wrap(async (req, res) => {
   const totalParts = Math.ceil(size / partSize);
   await db.registerUpload({ key, uploadId: r.UploadId, userId: req.user.id, size, totalParts });
   res.json({ key, uploadId: r.UploadId, partSize, totalParts });
+}));
+
+// Public videos only: a permit to send one file to TITAN, then a copy of the result into our storage (titan.js).
+const titanQuota = async (userId, size) => (await db.usedBytes(userId)) + size > USER_QUOTA_BYTES;
+api.post('/titan/permit', wrap(async (req, res) => {
+  if (!titan.titanReady() || !dbConfigured) return res.status(503).json({ error: 'TITAN indisponible' });
+  const size = Number(req.body.size);
+  const ext = String(req.body.ext || '').toLowerCase();
+  if (!titan.TITAN_EXTS.includes(ext) || !Number.isSafeInteger(size) || size <= 0 || size > titan.TITAN_MAX) return res.status(415).json({ error: 'Fichier hors TITAN' });
+  if (await titanQuota(req.user.id, size)) return res.status(413).json({ error: 'Quota de stockage dépassé', code: 'quota' });
+  res.json(titan.issuePermit(req.user.id, size, ext));
+}));
+api.post('/titan/import', wrap(async (req, res) => {
+  const src = titan.titanReady() && dbConfigured ? titan.titanSource(req.body.url, req.user.id) : null;
+  if (!src) return res.status(400).json({ error: 'Lien TITAN non reconnu' });
+  const key = `clips/${src.stamp}-${src.id.slice(0, 8)}.${src.ext}`;   // fixed per upload: a retry returns the same clip
+  if (await db.uploadOf(key, req.user.id)) return res.json({ key });
+  const r = await fetch(src.url, { redirect: 'error', signal: AbortSignal.timeout(30 * 60_000) });
+  const declared = Number(r.headers.get('content-length'));
+  if (!r.ok || !r.body) return res.status(502).json({ error: 'Fichier TITAN introuvable' });
+  if (declared > titan.TITAN_MAX || await titanQuota(req.user.id, declared || 0)) { await r.body.cancel(); return res.status(413).json({ error: 'Quota de stockage dépassé', code: 'quota' }); }
+  const counted = titan.meter(titan.TITAN_MAX);
+  const source = Readable.fromWeb(r.body);
+  source.on('error', (e) => counted.stream.destroy(e));
+  await new Upload({ client: s3, params: { Bucket: R2_BUCKET, Key: key, Body: source.pipe(counted.stream), ContentType: TYPES[src.ext], CacheControl: IMMUTABLE } }).done();
+  await db.registerUpload({ key, userId: req.user.id, size: counted.size(), status: 'done' });
+  res.json({ key });
 }));
 
 // Poster (first-frame jpg) uploaded straight to R2 next to the clip.
