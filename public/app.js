@@ -453,13 +453,16 @@
     openModal(head('Partager') + '<div class="mb-3 truncate rounded-xl bg-neutral-800 px-3 py-2.5 text-sm text-neutral-300" id="sh-url">' + esc(url) + '</div><div class="flex max-h-[65vh] flex-col gap-2 overflow-y-auto">' +
       '<button id="sh-copy" class="' + btn + '">Copier le lien</button>' +
       '<button id="sh-member" class="' + btn + '">Envoyer à un membre</button>' +
+      (GDNA ? '<a id="sh-gdna" target="_blank" rel="noopener" href="' + esc(GDNA + '/messages?title=' + encodeURIComponent(text) + '&url=' + encodeURIComponent(url)) + '" class="' + btn2 + ' text-center">Envoyer sur GDNA Arena</a>' : '') +
       (mine ? '<button id="sh-team" class="' + btn2 + '">' + (c.team === 'hassania' ? 'Retirer de la page Hassania' : 'Ajouter à la page Hassania') + '</button>' : '') +
       (c && c.privacy && c.privacy !== 'public' ? '<div class="text-center text-xs text-amber-300">Ce clip n’est pas public : seules les personnes autorisées pourront l’ouvrir.</div>' : '') +
       (c && navigator.canShare ? '<button id="sh-file" class="' + btn + '">Envoyer la vidéo</button>' : '') +
       (c ? '<button id="sh-dl" class="' + btn2 + '">Télécharger la vidéo</button>' : '') +
       (navigator.share ? '<button id="sh-native" class="' + btn2 + '">Envoyer le lien…</button>' : '') +
       '<div class="grid grid-cols-2 gap-2">' + NETWORKS.map(function (n) {
-        return '<a data-net="' + n[0] + '" target="_blank" rel="noopener" href="' + esc(n[2](encodeURIComponent(url), encodeURIComponent(text))) + '" class="' + btn2 + ' text-center">' + n[1] + '</a>';
+        var href = n[2](encodeURIComponent(url), encodeURIComponent(text));
+        if (n[0] === 'messenger' && !/Android|iPhone|iPad/i.test(navigator.userAgent)) href = 'https://www.messenger.com/';
+        return '<a data-net="' + n[0] + '"' + (/^https:/.test(href) ? ' target="_blank" rel="noopener"' : '') + ' href="' + esc(href) + '" class="' + btn2 + ' text-center">' + n[1] + '</a>';
       }).join('') + '</div><div class="text-center text-xs text-neutral-400">Instagram et TikTok : le lien est copié, collez-le dans l’application.</div></div>');
     function rec(channel) { if (!c) return; return api('POST', '/api/clips/' + encodeURIComponent(c.id) + '/share', { channel: channel }).then(function (r) { c.shares = r.count; if (cur() === c) paint(); }).catch(function () { /* count refreshes on next load */ }); }
     // the clip as a File; the server refuses when the owner has turned downloads off
@@ -485,6 +488,7 @@
       });
     };
     $('sh-member').onclick = function () { sendToMember(c, url, text, rec); };
+    if ($('sh-gdna')) $('sh-gdna').onclick = function () { rec('gdna'); };
     if ($('sh-team')) $('sh-team').onclick = function () {
       var on = c.team !== 'hassania';
       api('PATCH', '/api/clips/' + encodeURIComponent(c.id) + '/team', { on: on }).then(function (r) { c.team = r.team; closeOverlay(); toast(on ? 'Ajouté à la page Hassania' : 'Retiré de la page Hassania'); if (TEAM_PATH.test(PATHN())) render(); }).catch(fail);
@@ -496,7 +500,7 @@
       });
     };
     modal.querySelectorAll('[data-net]').forEach(function (a) {
-      a.onclick = function () { var n = a.dataset.net; if (n === 'instagram' || n === 'tiktok') copyText(url); rec(n); };
+      a.onclick = function () { var n = a.dataset.net; if (n === 'instagram' || n === 'tiktok' || (n === 'messenger' && a.protocol === 'https:')) copyText(url); rec(n); };
     });
   }
   // Inside the app: a private message. The server refuses when the member does not accept messages.
@@ -508,11 +512,20 @@
       api('POST', '/api/messages', { to: h, clip: c ? c.id : null, body: content }).then(function () { if (rec) rec('message'); closeOverlay(); toast('Envoyé à @' + h); }).catch(fail);
     }
     $('sm').onsubmit = function (e) { e.preventDefault(); send($('sm-h').value); };
-    api('GET', '/api/messages').then(function (r) {
+    var recent = [], timer = 0;
+    function show(people) {
       var list = $('sm-l'); if (!list) return;
-      list.innerHTML = r.conversations.map(function (m) { return '<button data-to="' + esc(m.handle) + '" class="' + btn2 + ' text-left">' + esc(m.name) + ' <span class="font-normal text-neutral-400">@' + esc(m.handle) + '</span></button>'; }).join('');
+      list.innerHTML = people.map(function (m) { return '<button type="button" data-to="' + esc(m.handle) + '" class="' + btn2 + ' text-left">' + esc(m.name) + ' <span class="font-normal text-neutral-400">@' + esc(m.handle) + '</span></button>'; }).join('');
       list.querySelectorAll('[data-to]').forEach(function (b) { b.onclick = function () { send(b.dataset.to); }; });
-    }).catch(function () { /* no conversations yet: type the name */ });
+    }
+    // typing a name finds the member, so nobody has to know the exact @handle
+    $('sm-h').oninput = function () {
+      clearTimeout(timer);
+      var q = $('sm-h').value.trim().replace(/^@/, '');
+      if (q.length < 2) return show(recent);
+      timer = setTimeout(function () { api('GET', '/api/members?q=' + encodeURIComponent(q)).then(function (r) { if ($('sm-h') && $('sm-h').value.trim().replace(/^@/, '') === q) show(r.members); }).catch(function () { /* the exact @handle still works */ }); }, 250);
+    };
+    api('GET', '/api/messages').then(function (r) { recent = r.conversations; if ($('sm-h') && !$('sm-h').value) show(recent); }).catch(function () { /* no conversations yet: type the name */ });
   }
   // message text with links to this site made clickable (other addresses stay plain text)
   function linked(t) {
