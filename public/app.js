@@ -1838,6 +1838,8 @@
       ready = true; render(); icons();
       if (/[?&]shared=1/.test(location.search)) { history.replaceState(null, '', location.pathname); openUpload(); }
       sendSharedText();
+      // opening the site signed out shows sign-in first; ✕ still lets a guest watch
+      if (!me && location.pathname === '/' && !ArenaAuth.isOpen()) needLogin();
     });
   });
   window.addEventListener('load', icons);
