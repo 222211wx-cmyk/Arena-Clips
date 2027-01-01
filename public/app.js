@@ -1265,6 +1265,15 @@
   }
   function messagesPage() {
     var shared = sharedText(); if (shared) return sharePage(shared);
+    // Messages is the shared C&M. This page stays as "Anciens messages" (?anciens, in the ⋯ menu).
+    // replace(): going back from the chat must not land here and bounce forward again.
+    if (me && GDNA && !new URLSearchParams(location.search).has('anciens')) {
+      setPage(pageHead('Messages') + msg('Chargement…'));
+      if (window.__arena.linkShared(messagesPage, true)) return;
+      try { sessionStorage.setItem('origin_site', 'zenith'); sessionStorage.setItem('origin_return', '/'); } catch (e) { /* private mode */ }
+      document.cookie = 'origin_site=zenith; path=/; SameSite=Lax';
+      return location.replace('/z/messages/?origin_site=zenith');
+    }
     setPage(pageHead('Messages') + msg('Chargement…'));
     api('GET', '/api/messages').then(function (r) {
       var cs = r.conversations;
@@ -1844,6 +1853,7 @@
       title('PLATEFORME');
       row('', 'Coins & XP', function () { viaSub('coins'); }); row('', 'Clip Challenges', function () { viaSub('chal'); }); row('', 'Arena Tagging', function () { viaSub('tag'); });
       row('', 'Aide', function () { viaSub('help'); });
+      row('✉️', 'Anciens messages et contacts', function () { close(); nav('/messages?anciens=1'); });
       document.body.appendChild(panel);
     }
     // the main ⋯ button (right rail, under Save) opens this panel, with or without an active clip. The top-left button is Settings (b-set).
@@ -1864,7 +1874,8 @@
   // A link shared from another app waits in this tab (it survives sign-in) until the member picker opens with it.
   var SHARE_KEY = 'arena.shareText';
   (function () {
-    var q = new URLSearchParams(location.search), t = q.get('share_text');
+    // share_page: "Ma page" chosen from C&M, to publish a shared video on my own profile
+    var q = new URLSearchParams(location.search), t = q.get('share_text') || q.get('share_page');
     if (!t) return;
     try { sessionStorage.setItem(SHARE_KEY, t); } catch (e) { return; }
     // straight to Messages: the feed is never shown for a shared link

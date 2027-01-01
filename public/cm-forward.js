@@ -39,6 +39,12 @@
     actus.onclick = function () { var b = el('incoming-share-post'); close(); if (b) b.click(); };
     cancel.onclick = function () { var b = el('incoming-share-cancel'); close(); if (b) b.click(); };
     line.append(title, actus, cancel);
+    // a shared video can also be published on my own profile (the app's picker, outside C&M)
+    if (/https:\/\/cdn\.gdnaarena\.app\/\S+\.(mp4|mov|webm|m4v|mkv)(?=\s|$)/i.test(text)) {
+      var mine = make('button', pill, 'Ma page'); mine.type = 'button'; mine.id = 'cmf-page';
+      mine.onclick = function () { var b = el('incoming-share-cancel'); close(); if (b) b.click(); location.assign('/?share_page=' + encodeURIComponent(text)); };
+      line.insertBefore(mine, actus);
+    }
     var shared = make('div', 'margin:6px 0;color:#bbb;font-size:12px;max-height:34px;overflow:hidden;word-break:break-all', text);
     shared.dir = 'auto';
     var search = make('input', input + ';width:100%;box-sizing:border-box'); search.type = 'search'; search.placeholder = T('بحث…', 'Rechercher…'); search.id = 'cmf-q';
