@@ -422,21 +422,100 @@
     api('PUT', '/api/clips/' + encodeURIComponent(c.id) + '/favorite', { on: !was }).catch(function (e) { vw.favorited = was; if (cur() === c) paint(); fail(e); });
   });
 
-  /* Share has one destination: the shared C&M, with the link waiting there until a contact is picked. */
+  /* share sheet: link to every network, the video file itself, or a download; each recorded in the database */
+  var NETWORKS = [ // [channel, name, href(url, text)]; Instagram and TikTok have no share address, so the link is copied first
+    ['whatsapp', 'WhatsApp', function (u, t) { return 'https://wa.me/?text=' + t + '%20' + u; }],
+    ['facebook', 'Facebook', function (u) { return 'https://www.facebook.com/sharer/sharer.php?u=' + u; }],
+    ['messenger', 'Messenger', function (u) { return 'fb-messenger://share?link=' + u; }],
+    ['telegram', 'Telegram', function (u, t) { return 'https://t.me/share/url?url=' + u + '&text=' + t; }],
+    ['x', 'X (Twitter)', function (u, t) { return 'https://twitter.com/intent/tweet?url=' + u + '&text=' + t; }],
+    ['threads', 'Threads', function (u, t) { return 'https://www.threads.net/intent/post?text=' + t + '%20' + u; }],
+    ['snapchat', 'Snapchat', function (u) { return 'https://www.snapchat.com/scan?attachmentUrl=' + u; }],
+    ['linkedin', 'LinkedIn', function (u) { return 'https://www.linkedin.com/sharing/share-offsite/?url=' + u; }],
+    ['reddit', 'Reddit', function (u, t) { return 'https://www.reddit.com/submit?url=' + u + '&title=' + t; }],
+    ['pinterest', 'Pinterest', function (u, t) { return 'https://pinterest.com/pin/create/button/?url=' + u + '&description=' + t; }],
+    ['viber', 'Viber', function (u, t) { return 'viber://forward?text=' + t + '%20' + u; }],
+    ['line', 'LINE', function (u) { return 'https://social-plugins.line.me/lineit/share?url=' + u; }],
+    ['vk', 'VK', function (u, t) { return 'https://vk.com/share.php?url=' + u + '&title=' + t; }],
+    ['weibo', 'Weibo', function (u, t) { return 'https://service.weibo.com/share/share.php?url=' + u + '&title=' + t; }],
+    ['email', 'Email', function (u, t) { return 'mailto:?subject=' + t + '&body=' + t + '%20' + u; }],
+    ['sms', 'SMS', function (u, t) { return 'sms:?&body=' + t + '%20' + u; }],
+    ['instagram', 'Instagram', function () { return 'https://www.instagram.com/'; }],
+    ['tiktok', 'TikTok', function () { return 'https://www.tiktok.com/'; }],
+  ];
   $('r-share').onclick = function () {
     var c = cur(); if (c) openShare(c);
   };
   // c = a clip, or null to share the Hassania page itself
   function openShare(c) {
     var url = location.origin + (c ? '/c/' + encodeURIComponent(c.id) : '/hassania'), text = c ? label(c) : 'حسنية أكادير - Hassania Agadir';
-    // keepalive: the count is still recorded although the page is being left
-    if (c) fetch('/api/clips/' + encodeURIComponent(c.id) + '/share', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'message' }) }).catch(function () { /* count only */ });
-    // drop an open sheet in place: history.back() would race the navigation to C&M
-    if (ov) { dropOv(); history.replaceState({ i: depth() }, '', location.href); }
-    openMessages(text + ' ' + url);
+    var mine = !!(c && me && c.author && c.author.handle === me.handle);
+    var chip = 'shrink-0 whitespace-nowrap ' + btn2 + ' text-center';
+    openModal(head('Envoyer à…') + '<div id="sh-row" class="mb-3 flex gap-2 overflow-x-auto pb-1">' +
+      // this site first (its members, listed below), then GDNA Arena's chats on this same domain, then the world
+      '<button type="button" id="sh-members" class="' + chip + '" data-notr>Arena-Clips</button>' +
+      (GDNA ? '<button type="button" id="sh-gdna" class="' + chip + '" data-notr>GDNA Arena</button>' : '') +
+      '<button id="sh-copy" class="' + chip + '">Copier le lien</button>' +
+      NETWORKS.map(function (n) {
+        var href = n[2](encodeURIComponent(url), encodeURIComponent(text));
+        if (n[0] === 'messenger' && !/Android|iPhone|iPad/i.test(navigator.userAgent)) href = 'https://www.messenger.com/';
+        return '<a data-net="' + n[0] + '"' + (/^https:/.test(href) ? ' target="_blank" rel="noopener"' : '') + ' href="' + esc(href) + '" class="' + chip + '">' + n[1] + '</a>';
+      }).join('') +
+      (c && navigator.canShare ? '<button id="sh-file" class="' + chip + '">Envoyer la vidéo</button>' : '') +
+      (c ? '<button id="sh-dl" class="' + chip + '">Télécharger la vidéo</button>' : '') +
+      (navigator.share ? '<button id="sh-native" class="' + chip + '">Envoyer le lien…</button>' : '') +
+      (mine ? '<button id="sh-team" class="' + chip + '">' + (c.team === 'hassania' ? 'Retirer de la page Hassania' : 'Ajouter à la page Hassania') + '</button>' : '') +
+      '</div>' +
+      (c && c.privacy && c.privacy !== 'public' ? '<div class="mb-2 text-center text-xs text-amber-300">Ce clip n’est pas public : seules les personnes autorisées pourront l’ouvrir.</div>' : '') +
+      '<div class="mb-2 truncate rounded-xl bg-neutral-800 px-3 py-2 text-xs text-neutral-400" id="sh-url">' + esc(url) + '</div>' +
+      '<button id="sh-member" class="' + btn + ' w-full">Envoyer à un membre</button>');
+    function rec(channel) { if (!c) return; return api('POST', '/api/clips/' + encodeURIComponent(c.id) + '/share', { channel: channel }).then(function (r) { c.shares = r.count; if (cur() === c) paint(); }).catch(function () { /* count refreshes on next load */ }); }
+    // the clip as a File; the server refuses when the owner has turned downloads off
+    function videoFile() {
+      return fetch('/api/clips/' + encodeURIComponent(c.id) + '/download').then(function (r) {
+        if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || 'Vidéo indisponible'); });
+        return r.blob();
+      }).then(function (blob) {
+        return new File([blob], (c.title || 'clip').replace(/[^\w\-]+/g, '_') + '.mp4', { type: blob.type || 'video/mp4' });
+      });
+    }
+    function withFile(id, run) {
+      var b = $(id), name = b.textContent; b.textContent = 'Préparation de la vidéo…'; b.disabled = true;
+      videoFile().then(run).catch(function (e) { if (e && e.name !== 'AbortError') toast(e.message || 'Envoi impossible'); })
+        .then(function () { b.textContent = name; b.disabled = false; });
+    }
+    $('sh-copy').onclick = function () { copyText(url).then(function () { $('sh-copy').textContent = 'Lien copié ✓'; rec('link'); }); };
+    if ($('sh-native')) $('sh-native').onclick = function () { navigator.share({ title: text, url: url }).then(function () { rec('native'); }).catch(function () { /* cancelled */ }); };
+    if ($('sh-file')) $('sh-file').onclick = function () {
+      withFile('sh-file', function (f) {
+        if (!navigator.canShare({ files: [f] })) throw new Error('Votre téléphone ne peut pas envoyer ce fichier');
+        return navigator.share({ files: [f], title: text, text: text + ' ' + url }).then(function () { rec('file'); });
+      });
+    };
+    if ($('sh-member')) $('sh-member').onclick = function () { sendToMember(c, url, text, rec); };
+    if ($('sh-gdna')) $('sh-gdna').onclick = function () { sendToMember(c, url, text); rec('gdna'); };
+    $('sh-members').onclick = function () { sendToMember(c, url, text, rec); };
+    if ($('sh-team')) $('sh-team').onclick = function () {
+      var on = c.team !== 'hassania';
+      api('PATCH', '/api/clips/' + encodeURIComponent(c.id) + '/team', { on: on }).then(function (r) { c.team = r.team; closeOverlay(); toast(on ? 'Ajouté à la page Hassania' : 'Retiré de la page Hassania'); if (TEAM_PATH.test(PATHN())) render(); }).catch(fail);
+    };
+    if ($('sh-dl')) $('sh-dl').onclick = function () {
+      withFile('sh-dl', function (f) {
+        var a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000); rec('file');
+      });
+    };
+    modal.querySelectorAll('[data-net]').forEach(function (a) {
+      a.onclick = function () { var n = a.dataset.net; if (n === 'instagram' || n === 'tiktok' || (n === 'messenger' && a.protocol === 'https:')) copyText(url); rec(n); };
+    });
   }
   // Sending to a friend happens in the shared C&M (GDNA Arena's chats), with the text waiting to be sent.
   function openMessages(text) { openFrame('/messages?text=' + encodeURIComponent(text)); }
+  function sendToMember(c, url, text, rec) {
+    if (rec) rec('message');
+    closeOverlay();
+    openMessages(url ? text + ' ' + url : text);
+  }
   // message text with links to this site made clickable (other addresses stay plain text); our own videos,
   // sounds and photos are shown playable instead of as an address
   var OWN_HOSTS = /^https:\/\/(cdn\.gdnaarena\.app|pub-cc5e4e02b9e1497ea4c772ac67d3f45f\.r2\.dev)\//;
@@ -818,7 +897,7 @@
       tbtn('tb-a-ai', '🤖', 'Sync AI / Robot', 'Optionnel, désactivé par défaut') +
       tgroup('4 · Vidéo actuelle') +
       tbtn('tb-save', '🔖', 'Enregistrer', none || (c.viewer && c.viewer.saved ? 'Déjà enregistré : toucher pour retirer' : 'Garder dans vos enregistrés'), !c) +
-      tbtn('tb-share', '🔗', 'Partager', none || 'Envoyer dans C&M', !c) +
+      tbtn('tb-share', '🔗', 'Partager', none || 'Lien, SMS, WhatsApp, partage externe', !c) +
       tbtn('tb-copy', '📋', 'Copier le lien', none || 'Copier le lien du clip', !c) +
       tbtn('tb-pin', '📌', pinned ? 'Désépingler' : 'Épingler', none || (pinned ? 'Retirer des épinglés de cet appareil' : 'Garder en haut de vos épinglés'), !c) +
       tbtn('tb-pins', '📍', 'Clips épinglés (' + np + ')', 'Sur cet appareil') +
@@ -1754,12 +1833,6 @@
       row('📤', 'Partager', needClip(function () { close(); $('r-share').onclick(); }));
       row('🔗', 'Copier Lien', needClip(function () { copyText(location.origin + '/c/' + encodeURIComponent(cur().id)).then(function () { toast('Lien copié'); }); }));
       row('📝', 'Modifier', function () { viaToolbox('tb-desc', 'Réservé au propriétaire du clip'); });
-      row('⚽', 'Page Hassania : ajouter / retirer', needClip(function () {
-        var c = cur(); close();
-        if (!isMine(c)) return toast('Réservé au propriétaire du clip');
-        var on = c.team !== 'hassania';
-        api('PATCH', '/api/clips/' + encodeURIComponent(c.id) + '/team', { on: on }).then(function (r) { c.team = r.team; toast(on ? 'Ajouté à la page Hassania' : 'Retiré de la page Hassania'); if (TEAM_PATH.test(PATHN())) render(); }).catch(fail);
-      }));
       row('🗑️', 'Supprimer', function () { viaToolbox('tb-del', 'Suppression réservée au propriétaire du clip'); }, true);
 
       title('PLATEFORME');
