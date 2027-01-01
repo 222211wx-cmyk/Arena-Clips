@@ -731,9 +731,23 @@ export async function findMembers(viewerId, q) {
   const needle = norm(q).trim().replace(/^@/, '').replace(/[\\%_]/g, '\\$&');
   if (needle.length < 2) return [];
   const { rows } = await pool.query(
-    `SELECT handle, display_name AS name FROM clips.users
+    `SELECT handle, display_name AS name, avatar_key FROM clips.users
      WHERE id <> $1 AND allow_messages AND (clips.norm(handle) LIKE $2 OR clips.norm(display_name) LIKE $2)
      ORDER BY handle LIMIT 8`, [viewerId, `%${needle}%`]);
+  return rows;
+}
+// The share screen's list: friends first (followed, followers, people written to), then the other members.
+// Guests and private profiles are only listed when already a friend.
+export async function shareTargets(viewerId) {
+  const { rows } = await pool.query(
+    `WITH f AS (
+       SELECT followee_id AS id FROM clips.follows WHERE follower_id = $1 AND status = 'accepted'
+       UNION SELECT follower_id FROM clips.follows WHERE followee_id = $1 AND status = 'accepted'
+       UNION SELECT CASE WHEN from_id = $1 THEN to_id ELSE from_id END FROM clips.messages WHERE from_id = $1 OR to_id = $1)
+     SELECT u.handle, u.display_name AS name, u.avatar_key, f.id IS NOT NULL AS friend
+     FROM clips.users u LEFT JOIN f ON f.id = u.id
+     WHERE u.id <> $1 AND u.allow_messages AND (f.id IS NOT NULL OR (u.guest_token IS NULL AND NOT u.private_profile))
+     ORDER BY friend DESC, lower(u.display_name), u.handle LIMIT 200`, [viewerId]);
   return rows;
 }
 // One row per conversation: last message + unread count.

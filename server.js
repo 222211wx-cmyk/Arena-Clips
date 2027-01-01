@@ -554,7 +554,9 @@ social.post('/messages', needViewer, wrap(async (req, res) => {
   res.json(await db.sendMessage(req.viewer.id, to.id, clipId(req.body?.clip) ? req.body.clip : null, body));
 }));
 // Who to send to: members matching a name or @handle, who accept messages.
-social.get('/members', needViewer, wrap(async (req, res) => res.json({ members: await db.findMembers(req.viewer.id, String(req.query.q || '').slice(0, 80)) })));
+const withAvatars = (people) => Promise.all(people.map(async ({ avatar_key, ...m }) => ({ ...m, avatar: avatar_key ? await mediaUrl(avatar_key) : null })));
+social.get('/members', needViewer, wrap(async (req, res) => res.json({ members: await withAvatars(await db.findMembers(req.viewer.id, String(req.query.q || '').slice(0, 80))) })));
+social.get('/share-targets', needUser, wrap(async (req, res) => res.json({ people: await withAvatars(await db.shareTargets(req.user.id)) })));
 social.get('/messages', needViewer, wrap(async (req, res) => {
   const w = String(req.query.with || '').slice(0, 80);
   if (!w) return res.json({ conversations: await db.conversations(req.viewer.id) });
