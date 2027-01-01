@@ -1864,7 +1864,8 @@
   // A link shared from another app waits in this tab (it survives sign-in) until the member picker opens with it.
   var SHARE_KEY = 'arena.shareText';
   (function () {
-    var q = new URLSearchParams(location.search), t = q.get('share_text');
+    // share_page: "Ma page" chosen from C&M, to publish a shared video on my own profile
+    var q = new URLSearchParams(location.search), t = q.get('share_text') || q.get('share_page');
     if (!t) return;
     try { sessionStorage.setItem(SHARE_KEY, t); } catch (e) { return; }
     // straight to Messages: the feed is never shown for a shared link

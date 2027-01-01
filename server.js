@@ -1043,6 +1043,17 @@ app.get(['/hassania', '/clips/hassania', '/husa'], (req, res) => {
 for (const [from, to] of [['/services', '/z/services'], ['/store', '/z/shop'], ['/shop', '/z/shop'], ['/market', '/z/market'], ['/calls', '/z/missed-calls'], ['/missed-calls', '/z/missed-calls']]) {
   app.get(from, (req, res) => res.redirect(302, to + req.originalUrl.slice(req.path.length)));
 }
+// A link shared to the app from another one (sw.js sends it to /?share_text=…): a signed-in member goes straight to
+// C&M, so no Clips page is painted on the way. Anyone else gets the app, which asks to sign in first.
+app.get('/', async (req, res, next) => {
+  const text = req.query.share_text;
+  if (typeof text !== 'string' || !text || !gdna.GDNA || cookie(req, 'sso_off')) return next();
+  const member = await (async () => (dbConfigured && (await db.userBySession(sidOf(req)))?.gdna_id) || (await shell.gdnaIdentity(req)))()
+    .catch((e) => { console.error('[share]', e.message); return null; });
+  if (!member) return next();
+  res.cookie('origin_site', 'zenith', { path: '/', sameSite: 'lax', secure: secure(req) });
+  noStore(res).redirect(303, `/z/messages?text=${encodeURIComponent(text.slice(0, 900))}&origin_site=zenith`);
+});
 app.get(['/', '/index.html', '/hassania-agadir', '/hassania-agadir/*splat', '/arena-clips', '/arena-clips/*splat', '/arena-race', '/arena-race/*splat', '/arena-appel', '/arena-appel/*splat'], sendIndex);   // /arena-clips = direct link to the Clips feed
 app.get('/admin/teams', (req, res) => res.set({ 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' }).sendFile(path.join(__dirname, 'public', 'admin-teams.html')));
 app.use(express.static(path.join(__dirname, 'public'), { index: false, setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
