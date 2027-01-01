@@ -501,10 +501,11 @@
   }
   // Inside the app: a private message. The server refuses when the member does not accept messages.
   function sendToMember(c, url, text, rec) {
-    openModal(head('Envoyer à un membre') + '<form id="sm" class="mb-3 flex gap-2" action="javascript:void(0)"><input id="sm-h" maxlength="80" autocomplete="off" autocapitalize="off" placeholder="@pseudo" class="' + field + '"><button class="' + btn + '">Envoyer</button></form><div id="sm-l" class="flex max-h-[45vh] flex-col gap-2 overflow-y-auto"></div>');
+    var content = url ? text + ' ' + url : text;
+    openModal(head('Envoyer à un membre') + '<div class="mb-3 max-h-24 overflow-y-auto whitespace-pre-wrap break-all rounded-xl bg-neutral-800 px-3 py-2 text-sm text-neutral-300">' + esc(content) + '</div><form id="sm" class="mb-3 flex gap-2" action="javascript:void(0)"><input id="sm-h" maxlength="80" autocomplete="off" autocapitalize="off" placeholder="@pseudo" class="' + field + '"><button class="' + btn + '">Envoyer</button></form><div id="sm-l" class="flex max-h-[45vh] flex-col gap-2 overflow-y-auto"></div>');
     function send(h) {
       h = h.trim().replace(/^@/, ''); if (!h) return;
-      api('POST', '/api/messages', { to: h, clip: c ? c.id : null, body: text + ' ' + url }).then(function () { if (rec) rec('message'); closeOverlay(); toast('Envoyé à @' + h); }).catch(fail);
+      api('POST', '/api/messages', { to: h, clip: c ? c.id : null, body: content }).then(function () { if (rec) rec('message'); closeOverlay(); toast('Envoyé à @' + h); }).catch(fail);
     }
     $('sm').onsubmit = function (e) { e.preventDefault(); send($('sm-h').value); };
     api('GET', '/api/messages').then(function (r) {
@@ -1792,11 +1793,27 @@
     location.replace('/sso/pull?next=' + encodeURIComponent(location.pathname + location.search));
     return true;
   }
+  // A link shared from another app waits in this tab (it survives sign-in) until the member picker opens with it.
+  var SHARE_KEY = 'arena.shareText';
+  (function () {
+    var q = new URLSearchParams(location.search), t = q.get('share_text');
+    if (!t) return;
+    try { sessionStorage.setItem(SHARE_KEY, t); } catch (e) { return; }
+    q.delete('share_text'); history.replaceState(null, '', location.pathname + (String(q) ? '?' + q : ''));
+  })();
+  function sendSharedText() {
+    var t = ''; try { t = sessionStorage.getItem(SHARE_KEY) || ''; } catch (e) { /* private mode */ }
+    if (!t) return;
+    if (!me) return askAuth('login-choice', sendSharedText);
+    try { sessionStorage.removeItem(SHARE_KEY); } catch (e) { /* private mode */ }
+    sendToMember(null, '', t);
+  }
   booted = refreshMe().then(function () {
     if (pullSession()) return new Promise(function () {});
     return loadFeed().then(function () {
       ready = true; render(); icons();
       if (/[?&]shared=1/.test(location.search)) { history.replaceState(null, '', location.pathname); openUpload(); }
+      sendSharedText();
     });
   });
   window.addEventListener('load', icons);
