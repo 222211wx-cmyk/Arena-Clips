@@ -52,7 +52,7 @@
       var title = { 'login-choice': 'Bon retour', 'login-email': 'Bon retour', signup: 'Créez votre compte', forgot: 'Réinitialiser le mot de passe', 'forgot-new': 'Choisissez un nouveau mot de passe', device: 'Vérifier cet appareil' }[view];
       var back = view === 'login-email' || view === 'forgot' || view === 'device' || view === 'forgot-new';
       var body = '';
-      if (view === 'login-choice') body = '<button type="button" data-go="login-email" class="' + GOLD + '">Continuer avec l’e-mail</button><button type="button" data-go="forgot" class="' + LINK + '">Mot de passe oublié ?</button><button type="button" data-go="signup" class="' + LINK + '">Nouveau ? Inscrivez-vous</button>';
+      if (view === 'login-choice') body = '<button type="button" id="auth-google" class="' + GOLD + '">Continuer avec Google</button><button type="button" data-go="login-email" class="' + LINE + '">Continuer avec l’e-mail</button><button type="button" data-go="forgot" class="' + LINK + '">Mot de passe oublié ?</button><button type="button" data-go="signup" class="' + LINK + '">Nouveau ? Inscrivez-vous</button>';
       if (view === 'login-email') body = '<form class="space-y-4" novalidate>' + input('auth-email', 'E-mail ou nom d’utilisateur', 'text', 'username', 'autocapitalize="none"') + secret('auth-pass', 'Mot de passe', 'current-password') + '<button type="submit" class="' + GOLD + '">Se connecter</button></form><button type="button" data-go="forgot" class="' + LINK + '">Mot de passe oublié ?</button><button type="button" data-go="signup" class="' + LINK + '">Nouveau ? Inscrivez-vous</button>';
       if (view === 'signup') body = '<form class="space-y-4" novalidate>' + input('auth-name', 'Nom complet', 'text', 'name', 'maxlength="40"') + input('auth-email', 'E-mail', 'email', 'email', 'inputmode="email"') + secret('auth-pass', 'Mot de passe', 'new-password', '8 caractères minimum') + '<button type="submit" class="' + GOLD + '">Créer mon compte</button></form><button type="button" data-go="login-email" class="' + LINK + '">Déjà inscrit ? Connectez-vous</button>';
       if (view === 'forgot') body = '<form class="space-y-4" novalidate><p class="text-sm text-neutral-400">Saisissez votre e-mail, nous vous enverrons un lien de réinitialisation.</p>' + input('auth-email', 'E-mail', 'email', 'email') + '<button type="submit" class="' + GOLD + '">M’envoyer un lien par e-mail</button></form>';
@@ -74,6 +74,11 @@
         b.onclick = function () { run(post('device/send', { challengeId: challenge.id, channel: c.channel }).then(function (r) { challenge = { id: r.challengeId, masked: c.masked }; sent = true; paint(); })); };
       });
       if (view === 'device' && sent) el.querySelector('form span').textContent = challenge.masked;
+      // Google sign-in is the shared screen, on this same domain; it brings the visitor back here.
+      if ($('#auth-google')) $('#auth-google').onclick = function () {
+        try { sessionStorage.setItem('origin_return', location.pathname + location.search); } catch (e) { /* private mode */ }
+        location.assign('/z/login?origin_site=zenith');
+      };
       $('#auth-x').onclick = function () { close(); if (o.onClose) o.onClose(); };
       $('#auth-back').onclick = function () { go(view === 'forgot-new' ? 'forgot' : 'login-choice'); };
       var form = el.querySelector('form');
