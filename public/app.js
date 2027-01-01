@@ -405,7 +405,7 @@
     var c = cur(), u = c && c.author ? c.author : me;
     if (!u) { b.innerHTML = '<i data-lucide="user-round" class="h-5 w-5"></i>'; $('l-eq-n').textContent = ''; $('l-eq-h').textContent = ''; icons(); return; }
     var nm = u.name || u.handle || 'Arena Clips';
-    b.innerHTML = u.avatar ? '<img src="' + esc(u.avatar) + '" alt="" class="h-full w-full object-cover">' : esc(initials(nm));
+    b.innerHTML = u.avatar ? '<img src="' + esc(u.avatar) + '" data-ini="' + esc(initials(nm)) + '" alt="" class="h-full w-full object-cover">' : esc(initials(nm));
     $('l-eq-n').textContent = nm; $('l-eq-h').textContent = u.handle ? '@' + u.handle : '';
   }
   $('l-eq').onclick = function () { var c = cur(); if (c && c.author && c.author.handle && !(me && me.handle === c.author.handle)) nav('/u/' + encodeURIComponent(c.author.handle)); else nav('/profile'); };
@@ -1377,7 +1377,11 @@
       api('PATCH', (kind === 'clip' ? '/api/clips/' : '/api/me/media/') + encodeURIComponent(id) + (kind === 'clip' ? '/privacy' : ''), { privacy: b.dataset.pv }).then(function (r) { toast('Visibilité : ' + PRIV[r.privacy]); closeOverlay(); setTimeout(function () { done(r.privacy); }, 0); }).catch(fail);
     }; });
   }
-  var ava = function (u, size, cls) { return '<div class="' + (cls || '') + ' flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gold font-extrabold text-black" style="width:' + size + 'px;height:' + size + 'px;font-size:' + Math.round(size / 3) + 'px">' + (u.avatar ? '<img src="' + esc(u.avatar) + '" alt="" class="h-full w-full object-cover">' : esc(initials(u.name))) + '</div>'; };
+  // a photo this visitor may not see (private profile) or that was replaced: initials, never a broken image
+  document.addEventListener('error', function (e) {
+    var i = e.target; if (i && i.tagName === 'IMG' && i.dataset.ini) i.replaceWith(i.dataset.ini);
+  }, true);
+  var ava = function (u, size, cls) { return '<div class="' + (cls || '') + ' flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gold font-extrabold text-black" style="width:' + size + 'px;height:' + size + 'px;font-size:' + Math.round(size / 3) + 'px">' + (u.avatar ? '<img src="' + esc(u.avatar) + '" data-ini="' + esc(initials(u.name)) + '" alt="" class="h-full w-full object-cover">' : esc(initials(u.name))) + '</div>'; };
   function profilePage(handle) {
     var mine = !handle || (me && handle === me.handle);
     if (mine && !me) { authCta('Profil'); page.insertAdjacentHTML('beforeend', '<button id="cta-set" class="' + btn2 + ' mt-3 w-full">Paramètres</button>'); $('cta-set').onclick = function () { nav('/settings'); }; return; }
@@ -1486,7 +1490,7 @@
     setPage(pageHead('Modifier le profil') +
       '<form id="ed" class="flex flex-col gap-3" action="javascript:void(0)" novalidate>' +
       '<div class="text-xs font-bold text-neutral-300">Photo de couverture</div><label class="relative block h-28 cursor-pointer overflow-hidden rounded-xl bg-neutral-800"><img id="ed-cv" alt="" class="h-full w-full object-cover ' + (u.cover ? '' : 'hidden') + '" ' + (u.cover ? 'src="' + esc(u.cover) + '"' : '') + '><span class="absolute inset-0 flex items-center justify-center bg-black/30 text-sm font-bold">Changer la couverture</span><input id="ed-cvf" type="file" accept="image/*,.jpg,.jpeg,.png,.webp,.gif" class="sr-only"></label>' +
-      '<div class="text-xs font-bold text-neutral-300">Photo de profil</div><label class="flex cursor-pointer items-center gap-3"><span id="ed-av" class="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gold text-xl font-extrabold text-black">' + (u.avatar ? '<img src="' + esc(u.avatar) + '" alt="" class="h-full w-full object-cover">' : esc(initials(u.name))) + '</span><span class="' + btn2 + '">Changer la photo</span><input id="ed-avf" type="file" accept="image/*,.jpg,.jpeg,.png,.webp,.gif" class="sr-only"></label>' +
+      '<div class="text-xs font-bold text-neutral-300">Photo de profil</div><label class="flex cursor-pointer items-center gap-3"><span id="ed-av" class="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gold text-xl font-extrabold text-black">' + (u.avatar ? '<img src="' + esc(u.avatar) + '" data-ini="' + esc(initials(u.name)) + '" alt="" class="h-full w-full object-cover">' : esc(initials(u.name))) + '</span><span class="' + btn2 + '">Changer la photo</span><input id="ed-avf" type="file" accept="image/*,.jpg,.jpeg,.png,.webp,.gif" class="sr-only"></label>' +
       fld('ed-n', 'Nom', u.name, '<input id="ed-n" name="name" type="text" autocomplete="name" enterkeyhint="next" maxlength="40" value="{v}" class="' + inp + '">') +
       fld('ed-u', 'Nom d’utilisateur', u.handle, '<input id="ed-u" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" maxlength="24" value="{v}" class="' + inp + '">') +
       fld('ed-b', 'Bio', u.bio || '', '<textarea id="ed-b" name="bio" rows="3" maxlength="300" enterkeyhint="enter" placeholder="Parlez de vous…" class="' + inp + '">{v}</textarea>') +

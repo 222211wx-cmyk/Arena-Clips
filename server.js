@@ -1009,6 +1009,10 @@ app.get(['/hassania', '/clips/hassania', '/husa'], (req, res) => {
   const extra = `<meta property="og:image" content="${attr(origin)}/hassania-og.png">\n<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n<meta property="og:description" content="Les clips de Hassania Agadir sur Arena.Clips">\n<meta name="twitter:card" content="summary_large_image">\n`;
   noStore(res).type('html').send(render({ OG_TITLE: title, PAGE_URL: page }).replace('</head>', () => extra + '</head>'));
 });
+// The shared tabs by their short names, on this domain.
+for (const [from, to] of [['/services', '/z/services'], ['/store', '/z/shop'], ['/shop', '/z/shop'], ['/market', '/z/market'], ['/calls', '/z/missed-calls'], ['/missed-calls', '/z/missed-calls']]) {
+  app.get(from, (req, res) => res.redirect(302, to + req.originalUrl.slice(req.path.length)));
+}
 app.get(['/', '/index.html', '/hassania-agadir', '/hassania-agadir/*splat', '/arena-clips', '/arena-clips/*splat', '/arena-race', '/arena-race/*splat', '/arena-appel', '/arena-appel/*splat'], sendIndex);   // /arena-clips = direct link to the Clips feed
 app.get('/admin/teams', (req, res) => res.set({ 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' }).sendFile(path.join(__dirname, 'public', 'admin-teams.html')));
 app.use(express.static(path.join(__dirname, 'public'), { index: false, setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
