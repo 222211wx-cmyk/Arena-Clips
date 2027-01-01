@@ -432,7 +432,8 @@ $('st-pub').onclick = async () => {
     if (!cfg.bucketOk) throw new Error(cfg.error || 'Bucket R2 inaccessible');
     const fp = `${file.name}|${file.size}|${file.lastModified}`;
     setProgress('Envoi… 0%', 0);
-    const key = await upload(file, fp);   // direct to R2 (presigned), never through this server
+    // public videos ride the TITAN engine; anything else, and any TITAN failure, goes direct to storage
+    const key = ($('st-priv').value === 'public' && await viaTitan(file)) || await upload(file, fp);
     originals.set(key, file);
     setProgress('Miniature…', 100);
     const poster = await uploadPoster(file, key);
@@ -545,6 +546,52 @@ async function upload(blob, fp) {
   localStorage.removeItem(lsKey);
   setProgress('✅ Envoi terminé 100%', 100);
   return s.key;
+}
+// The TITAN engine, for public videos only. Returns the storage key, or null to use the direct upload instead.
+const TITAN_PIECE = 2 * 1024 * 1024; // TITAN's largest piece
+async function viaTitan(file) {
+  const ext = extOf(file);
+  if (!['mp4', 'm4v', 'mov', 'webm'].includes(ext) || file.size > 1024 ** 3) return null;
+  try {
+    const t = await api('/titan/permit', { size: file.size, ext });
+    const headers = { authorization: 'Bearer ' + t.permit };
+    const send = async (path, init) => {
+      const r = await fetch(t.url + path, { ...init, headers: { ...headers, ...init.headers }, signal: AbortSignal.timeout(120000) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { const e = new Error(j.error || 'TITAN ' + r.status); e.status = r.status; throw e; }
+      return j;
+    };
+    const total = Math.max(1, Math.ceil(file.size / TITAN_PIECE));
+    let next = 0, sent = 0, failed = null;
+    const worker = async () => {
+      while (!failed && next < total) {
+        const i = next++, piece = file.slice(i * TITAN_PIECE, (i + 1) * TITAN_PIECE);
+        const form = () => { const f = new FormData(); f.append('uploadId', t.uploadId); f.append('index', i); f.append('chunk', piece, 'chunk'); return f; };
+        try {
+          for (let a = 1; ; a++) {
+            try { await send('/api/upload/chunk', { method: 'POST', body: form(), headers: {} }); break; }
+            catch (e) { if (fatal(e) || a >= 3) throw e; await sleep(1000 * a); }
+          }
+          sent += piece.size; paint(sent, file.size);
+        } catch (e) { failed = e; }
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    if (failed) throw failed;
+    setProgress('Finalisation…', 100);
+    let done;
+    for (const until = Date.now() + 10 * 60000; ;) {
+      done = await send('/api/upload/finish', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uploadId: t.uploadId, total, size: file.size, fileName: t.fileName, async: true }) });
+      if (done.urls) break;
+      if (Date.now() > until) throw new Error('TITAN timeout');
+      await sleep(1500);
+    }
+    return (await retry(() => api('/titan/import', { url: done.urls[0] }))).key;
+  } catch (e) {
+    console.warn('TITAN skipped:', e.message);
+    setProgress('Envoi… 0%', 0);
+    return null;
+  }
 }
 const paint = (sentBytes, size) => { const p = Math.min(100, Math.floor((sentBytes / size) * 100)); setProgress(`Envoi… ${p}% (${mb(sentBytes)} / ${mb(size)} MB)`, p); };
 

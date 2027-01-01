@@ -206,7 +206,7 @@ ALTER TABLE clips.clips ADD COLUMN IF NOT EXISTS category text;
 ALTER TABLE clips.clips ADD COLUMN IF NOT EXISTS is_official boolean NOT NULL DEFAULT false;
 `;
 
-// Seeds the Hassania, Persib, Persija, Al-Nassr, Inter Miami, Al Ain, Barcelona, Rising Stars, Mohammed VI Academy, Amal Tiznit, Olympique Dcheira and Raja teams. Admin keys come only from *_ADMIN_KEY variables: there is no default, this code is readable.
+// Seeds the Hassania, Persib, Persija, Al-Nassr, Inter Miami, Al Ain, Barcelona, Rising Stars, Mohammed VI Academy, Amal Tiznit, Olympique Dcheira, Raja, USMAM and Academy Demo teams. Admin keys come only from *_ADMIN_KEY variables: there is no default, this code is readable.
 export async function initTeamsSchema(db) {
   const key = process.env.HASSANIA_ADMIN_KEY || '';
   await db.query(
@@ -235,6 +235,8 @@ const SEEDED_CLUBS = [
   { slug: 'amaltiznit', name: 'الاتحاد الرياضي أمل تيزنيت - US Amal Tiznit', color: '#1D4ED8', secondary: '#FFFFFF', categories: ['أهداف وملخصات الفرسان', 'تصريحات وكواليس', 'مدرج أمل تيزنيت'], keyEnv: 'AMALTIZNIT_ADMIN_KEY' },
   { slug: 'olympiquedcheira', name: 'أولمبيك الدشيرة - Olympique Dcheira', color: '#15803D', secondary: '#FFFFFF', categories: ['أهداف وملخصات الأولمبيك', 'تصريحات وكواليس', 'مدرج الدشيرة'], keyEnv: 'DCHEIRA_ADMIN_KEY' },
   { slug: 'raja', name: 'نادي الرجاء الرياضي - Raja Club Athletic', color: '#006837', secondary: '#FFFFFF', categories: ['أهداف وملخصات النسور', 'تصريحات وكواليس', 'مدرج الكورفا سود'], keyEnv: 'RAJA_ADMIN_KEY' },
+  { slug: 'usmam', name: 'الاتحاد الرياضي أيت ملول - USMAM', color: '#1E3A8A', secondary: '#FFFFFF', categories: ['أهداف وملخصات', 'تصريحات وكواليس', 'مدرج أيت ملول'], keyEnv: 'USMAM_ADMIN_KEY' },
+  { slug: 'academy-demo', name: 'أكاديمية المواهب الرياضية - Academy Demo', type: 'academy', color: '#047857', secondary: '#FBBF24', categories: ['الفئات الصغرى', 'مباريات وبطولات', 'مواهب الأكاديمية'], keyEnv: 'ACADEMY_DEMO_ADMIN_KEY' },
 ];
 
 export const DEFAULT_USER = { handle: 'qaisypro', display_name: 'El Qaisy Abdelmalik' };

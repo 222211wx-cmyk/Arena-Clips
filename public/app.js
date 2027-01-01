@@ -498,7 +498,7 @@
       });
     }
     function sendOne(p, note) {
-      if (p.self) return api('POST', '/api/messages', { to: me.handle, body: note ? o.body + '\n' + note : o.body });
+      if (p.self) return api('POST', '/api/messages', { to: me.handle, body: [o.body, o.video, note].filter(function (x, i, all) { return x && (i !== 1 || all[0].indexOf(x) < 0); }).join('\n') });
       return cm('POST', 'messages/rooms', { type: 'direct', targetUsername: p.name }).then(function (j) {
         var path = 'messages/rooms/' + j.room.id + '/send';
         return cm('POST', path, o.video ? { content: o.body, type: 'video', videoUrl: o.video } : { content: o.body, type: 'text' })
@@ -528,13 +528,15 @@
     var mine = !!(c && me && c.author && c.author.handle === me.handle);
     var chip = 'shrink-0 whitespace-nowrap ' + btn2 + ' text-center';
     openModal(head('Envoyer à…') + '<div id="sh-row" class="mb-3 flex gap-2 overflow-x-auto pb-1">' +
+      // this site first (its members, listed below), then GDNA Arena's chats on this same domain, then the world
+      '<button type="button" id="sh-members" class="' + chip + '" data-notr>Arena-Clips</button>' +
+      (GDNA ? '<button type="button" id="sh-gdna" class="' + chip + '" data-notr>GDNA Arena</button>' : '') +
       '<button id="sh-copy" class="' + chip + '">Copier le lien</button>' +
       NETWORKS.map(function (n) {
         var href = n[2](encodeURIComponent(url), encodeURIComponent(text));
         if (n[0] === 'messenger' && !/Android|iPhone|iPad/i.test(navigator.userAgent)) href = 'https://www.messenger.com/';
         return '<a data-net="' + n[0] + '"' + (/^https:/.test(href) ? ' target="_blank" rel="noopener"' : '') + ' href="' + esc(href) + '" class="' + chip + '">' + n[1] + '</a>';
       }).join('') +
-      (GDNA ? '<a id="sh-gdna" target="_blank" rel="noopener" href="' + esc(GDNA + '/messages?title=' + encodeURIComponent(text) + '&url=' + encodeURIComponent(url)) + '" class="' + chip + '">GDNA Arena</a>' : '') +
       (c && navigator.canShare ? '<button id="sh-file" class="' + chip + '">Envoyer la vidéo</button>' : '') +
       (c ? '<button id="sh-dl" class="' + chip + '">Télécharger la vidéo</button>' : '') +
       (navigator.share ? '<button id="sh-native" class="' + chip + '">Envoyer le lien…</button>' : '') +
@@ -570,7 +572,11 @@
     // the file itself only for a public clip whose owner allows downloads; otherwise the link, which checks access
     var file = c && c.url && (!c.privacy || c.privacy === 'public') && c.allowDownload !== false ? new URL(c.url, location.origin).href : '';
     if (me) picker({ body: text + ' ' + url, video: /^https:\/\/\S+\.(mp4|mov|webm|m4v)(\?\S*)?$/i.test(file) && !/X-Amz-/i.test(file) ? file : '', done: function () { rec('message'); closeOverlay(); } });
-    if ($('sh-gdna')) $('sh-gdna').onclick = function () { rec('gdna'); };
+    if ($('sh-gdna')) $('sh-gdna').onclick = function () { sendToMember(c, url, text); rec('gdna'); };
+    $('sh-members').onclick = function () {
+      if (!me) return sendToMember(c, url, text, rec);
+      $('fw-q').scrollIntoView({ block: 'start', behavior: 'smooth' }); $('fw-q').focus({ preventScroll: true });
+    };
     if ($('sh-team')) $('sh-team').onclick = function () {
       var on = c.team !== 'hassania';
       api('PATCH', '/api/clips/' + encodeURIComponent(c.id) + '/team', { on: on }).then(function (r) { c.team = r.team; closeOverlay(); toast(on ? 'Ajouté à la page Hassania' : 'Retiré de la page Hassania'); if (TEAM_PATH.test(PATHN())) render(); }).catch(fail);
@@ -592,11 +598,19 @@
     closeOverlay();
     openMessages(url ? text + ' ' + url : text);
   }
-  // message text with links to this site made clickable (other addresses stay plain text)
+  // message text with links to this site made clickable (other addresses stay plain text); our own videos,
+  // sounds and photos are shown playable instead of as an address
+  var OWN_HOSTS = /^https:\/\/(cdn\.gdnaarena\.app|pub-cc5e4e02b9e1497ea4c772ac67d3f45f\.r2\.dev)\//;
   function linked(t) {
-    return esc(t).replace(/https?:\/\/[^\s<&]+/g, function (u) { if (u.indexOf(location.origin + '/') === 0) return '<a href="' + u + '" class="underline">' + u + '</a>';
-      // our own file host (QaisyPro TITAN uploads)
-      return u.indexOf('https://cdn.gdnaarena.app/') === 0 ? '<a href="' + u + '" target="_blank" rel="noopener" class="underline">' + u + '</a>' : u; });
+    return esc(t).replace(/https?:\/\/[^\s<&]+/g, function (u) {
+      if (u.indexOf(location.origin + '/') === 0) return '<a href="' + u + '" class="underline">' + u + '</a>';
+      if (!OWN_HOSTS.test(u)) return u;
+      var ext = (/\.(\w+)(\?|$)/.exec(u) || [])[1];
+      if (/^(mp4|m4v|mov|webm)$/i.test(ext)) return '<video src="' + u + '" controls playsinline preload="metadata" class="max-h-60 w-full rounded-lg"></video>';
+      if (/^(mp3|m4a|wav|ogg)$/i.test(ext)) return '<audio src="' + u + '" controls preload="metadata" class="w-56 max-w-full"></audio>';
+      if (/^(jpe?g|png|webp|gif)$/i.test(ext)) return '<img src="' + u + '" alt="" class="max-h-60 rounded-lg">';
+      return '<a href="' + u + '" target="_blank" rel="noopener" class="underline">' + u + '</a>';
+    });
   }
 
   /* comments */
@@ -1746,7 +1760,7 @@
     $('mini-bar').hidden = hs || TEAM_PATH.test(p) || !!clubSlug(p);
     hassaniaReturn(p, hs || TEAM_PATH.test(p));
     // club links open in the club's language until the visitor picks one with the language button
-    var clubLang = TEAM_PATH.test(p) ? 'fr' : { persib: 'id', persija: 'id', alnassr: 'ar', intermiami: 'en', alain: 'ar', barca: 'en', risingstars: 'en', amf: 'fr', amaltiznit: 'ar', olympiquedcheira: 'ar', raja: 'ar' }[clubSlug(p)];
+    var clubLang = TEAM_PATH.test(p) ? 'fr' : { persib: 'id', persija: 'id', alnassr: 'ar', intermiami: 'en', alain: 'ar', barca: 'en', risingstars: 'en', amf: 'fr', amaltiznit: 'ar', olympiquedcheira: 'ar', raja: 'ar', usmam: 'ar', 'academy-demo': 'ar' }[clubSlug(p)];
     if (clubLang && window.I18N) I18N.suggest(clubLang);
     viewer = false; if (hideModalIfStale()) { /* no-op */ }
     if (p !== '/search' && p !== '/c' && !/^\/c\//.test(p)) { /* keep search text only on search */ }
