@@ -9,7 +9,7 @@
   var me = null, unread = 0;
   var feedClips = [], seen = {}, feedNext = null, feedI = 0, busy = false;
   var L = feedClips, idx = 0, shownId = null, viewer = false, vlist = null;
-  var soundOn = (function () { try { return localStorage.getItem('isMuted') !== 'true'; } catch (e) { return true; } })(), loops = 0, userPaused = false, maxI = 0;
+  var soundOn = (function () { try { return localStorage.getItem('isMuted') !== 'true'; } catch (e) { return true; } })(), loops = 0, userPaused = false;
 
   /* ================= stay signed in: the session token is also kept on this device and sent with every /api call ================= */
   var TOK = 'sid';
@@ -77,11 +77,11 @@
     o = o || {}; path = U(path);
     if (ov) { dropOv(); history.replaceState({ i: depth() }, '', path); }
     else if (o.replace) history.replaceState({ i: depth() }, '', path);
-    else if (path !== location.pathname + location.search) { history.pushState({ i: depth() + 1 }, '', path); maxI = depth(); deadDepth = -1; }
+    else if (path !== location.pathname + location.search) { history.pushState({ i: depth() + 1 }, '', path); }
     render();
   }
   function goBack() { if (ov) closeOverlay(); else if (depth() > 0) history.back(); else nav('/', { replace: true }); }
-  window.addEventListener('popstate', function () { if (ov) { dropOv(); maxI = deadDepth = depth(); updateBar(); return; } render(); });
+  window.addEventListener('popstate', function () { if (ov) { dropOv(); updateBar(); return; } render(); });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') { if (ov) closeOverlay(); else if (PATHN() !== '/') goBack(); return; }
     if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || ov) return;
@@ -302,31 +302,25 @@
   function go(d) { var n = idx + d; if (n < 0 || n >= L.length) return; jumpTo(n, d); }
 
   /* ================= fixed top bar: < Home Arena Clips > X ================= */
-  var deadDepth = -1;   // the history entry left behind by a closed sheet: nothing to go forward to from there
   function dis(b, off) { b.setAttribute('aria-disabled', off ? 'true' : 'false'); b.style.opacity = off ? '.45' : ''; }
   var canBack = function () { return window.navigation ? navigation.canGoBack : depth() > 0; };
-  var canForward = function () { return depth() !== deadDepth && (window.navigation ? navigation.canGoForward : depth() < maxI); };
   function updateBar() {
-    dis($('b-prev'), !(ov || canBack() || (window.ArenaAuth && ArenaAuth.isOpen())));
-    dis($('b-next'), !!ov || !canForward());
-    dis($('b-x'), !ov && PATHN() === '/');
+    dis($('b-prev'), !(ov || canBack() || PATHN() !== '/' || (window.ArenaAuth && ArenaAuth.isOpen())));
   }
-  // the arrows are the browser's own history on every screen; clips are stepped by swiping
+  // ↩ closes what is open, else goes back one step of history; clips are stepped by swiping
   $('b-prev').onclick = function () {
     if ($('more-panel')) window.dispatchEvent(new Event('arena:close-panel'));
     else if (ov) closeOverlay(); else if (canBack()) history.back(); else if (window.ArenaAuth && ArenaAuth.isOpen()) { ArenaAuth.close(); updateBar(); }
+    else if (PATHN() !== '/') nav('/');
   };
-  $('b-next').onclick = function () { if (!ov && canForward()) history.forward(); };
   // after every route change, including the browser's own buttons
   window.addEventListener('popstate', function () { setTimeout(updateBar, 0); });
   if (window.navigation) navigation.addEventListener('currententrychange', function () { setTimeout(updateBar, 0); });
   function prevNext(d) {   // swipe: previous / next clip, else history
     if (ov) { if (d < 0) closeOverlay(); return; }
     var n = idx + d;
-    if (page.hidden && shownId && n >= 0 && n < L.length) go(d); else if (d < 0 ? canBack() : canForward()) history.go(d);
+    if (page.hidden && shownId && n >= 0 && n < L.length) go(d); else if (d > 0 || canBack()) history.go(d);   // forward with nothing ahead does nothing
   }
-  // X closes the open sheet, else the clip viewer, else leaves the page for the feed; it never closes the site
-  $('b-x').onclick = function () { if (ov) closeOverlay(); else if (viewer) goBack(); else if (PATHN() !== '/') nav('/'); };
 
   // swipe right = previous, swipe left = next (anywhere except inputs and horizontally scrolling rows)
   var sx = null, sy = 0;
@@ -342,7 +336,7 @@
 
   /* keyboard: the visible area shrinks to what the keyboard leaves, the bar follows it, the focused field scrolls into view */
   var vv = window.visualViewport;
-  function fit() { if (!vv) return; $('phone').style.setProperty('--vh', vv.height + 'px'); ['hdr', 'b-prev', 'b-next'].forEach(function (id) { $(id).style.transform = 'translateY(' + vv.offsetTop + 'px)'; }); }
+  function fit() { if (!vv) return; $('phone').style.setProperty('--vh', vv.height + 'px'); ['hdr', 'b-prev'].forEach(function (id) { $(id).style.transform = 'translateY(' + vv.offsetTop + 'px)'; }); }
   if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit(); }
   // never block focus or touch on inputs: the browser opens the keyboard itself. After it opens, bring the field to the middle and keep the bar visible.
   document.addEventListener('focusin', function (e) {

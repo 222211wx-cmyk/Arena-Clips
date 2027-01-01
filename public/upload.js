@@ -370,10 +370,10 @@ $('ai-voice').onclick = async () => {
 
 /* ---------- language list inside the studio (the globe next to Retour) ---------- */
 function paintLangs() {
-  $('up-langs').innerHTML = I18N.LANGS.map((l) => `<button data-notr data-lg="${l[0]}" class="${I18N.get() === l[0] ? 'on' : ''}">${l[1]}</button>`).join('');
+  $('up-langs').innerHTML = I18N.LANGS.map((l) => `<button data-notr data-lg="${l[0]}" class="${I18N.get() === l[0] ? 'on' : ''}">${l[1]}</button>`).join('') + '<button data-x aria-label="Fermer" style="grid-column:1/-1;text-align:center">✕</button>';
 }
 $('up-lang').onclick = () => { const p = $('up-langs'); paintLangs(); p.hidden = !p.hidden; };
-$('up-langs').onclick = (e) => { const b = e.target.closest('[data-lg]'); if (!b) return; I18N.set(b.dataset.lg); $('up-langs').hidden = true; };
+$('up-langs').onclick = (e) => { const b = e.target.closest('[data-lg]'); if (!b) { if (e.target.closest('[data-x]')) $('up-langs').hidden = true; return; } I18N.set(b.dataset.lg); $('up-langs').hidden = true; };
 
 /* ---------- Recording screen: video in the middle, timer on top, buttons at the bottom ---------- */
 const R = { stream: null, mr: null, chunks: [], t0: 0, timer: null, facing: 'user', blob: null, mime: '' };

@@ -30,17 +30,16 @@
   .rail-btn.on svg{fill:#ff2d55;stroke:#ff2d55}
   .rail-btn.saved svg,.rail-btn.fav svg{fill:#FFD700;stroke:#FFD700}
   .nav-arrow{position:fixed;top:calc(env(safe-area-inset-top) + 12px);z-index:2147483647}
-  #b-prev{left:max(8px,calc(50vw - 240px + 8px))}
-  #b-next{right:max(8px,calc(50vw - 240px + 8px))}
+  #b-prev{right:max(8px,calc(50vw - 240px + 8px))}
   #l-rail{position:fixed;z-index:30;left:max(12px,calc(50vw - 240px + 12px));top:calc(env(safe-area-inset-top) + 96px)}
   /* All icon buttons at 0.7 (profile ones excluded: #l-eq, Profil tab) */
-  #b-prev,#b-home,#b-lang,#b-next,#b-x,#b-set,#r-snd,#l-rail .rail-btn,#l-del,aside .rail-btn{scale:.7}
+  #b-prev,#b-home,#b-lang,#b-set,#r-snd,#l-rail .rail-btn,#l-del,aside .rail-btn{scale:.7}
   .tab:not([data-tab="profile"]) svg{scale:.7}
   /* Fingers need about 44px. The buttons keep their drawn size; an invisible ::after takes the taps around them.
      63px inside a button scaled to .7 is 44px on screen. */
-  #b-home,#b-lang,#b-x,#up-open,#r-like,#r-comment,#r-share,#r-save,#r-more,#l-rail .rail-btn,#l-del,#follow{position:relative}
-  #b-prev::after,#b-home::after,#b-lang::after,#b-next::after,#b-x::after,#b-set::after,#r-snd::after,#l-rail .rail-btn::after,#l-del::after,aside .rail-btn::after,#up-open::after,#follow::after{content:'';position:absolute;left:50%;top:50%;translate:-50% -50%;width:max(100%,63px);height:max(100%,63px)}
-  #b-prev::after,#b-home::after,#b-lang::after,#b-next::after{width:max(100%,54px)}   /* close neighbours in the header */
+  #b-home,#b-lang,#up-open,#r-like,#r-comment,#r-share,#r-save,#r-more,#l-rail .rail-btn,#l-del,#follow{position:relative}
+  #b-prev::after,#b-home::after,#b-lang::after,#b-set::after,#r-snd::after,#l-rail .rail-btn::after,#l-del::after,aside .rail-btn::after,#up-open::after,#follow::after{content:'';position:absolute;left:50%;top:50%;translate:-50% -50%;width:max(100%,63px);height:max(100%,63px)}
+  #b-prev::after,#b-home::after,#b-lang::after{width:max(100%,54px)}   /* close neighbours in the header */
   #follow::after{width:max(100%,44px);height:max(100%,44px)}
   #mini-bar button,#page button:not([role=switch]){min-height:44px}
   button,a,[role=button]{touch-action:manipulation;-webkit-tap-highlight-color:rgba(255,255,255,.2)}
@@ -56,7 +55,7 @@
   .up-sheet,.sh-sheet{z-index:75}
   #hdr.bare{background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none;padding-bottom:0}
   #hdr.bare #search-form{display:none}
-  #hdr.no-search #search-form, #hdr.no-search #search-form ~ *, #hdr.no-search #b-x, #hdr.no-search ~ #b-set{display:none}
+  #hdr.no-search #search-form, #hdr.no-search #search-form ~ *, #hdr.no-search ~ #b-set{display:none}
   #hdr{position:fixed;top:0;left:0;right:0;margin:0 auto;max-width:480px;z-index:9999}
   #phone{height:var(--vh,100dvh)}
   #hdr.bare ~ #b-set{top:calc(env(safe-area-inset-top) + 50px)}
@@ -102,7 +101,6 @@
       <span class="h-8 w-8 shrink-0" aria-hidden="true"></span>
     </div>
     <div class="mt-1 flex items-center justify-end gap-2">
-      <button id="b-x" aria-label="Retour aux Clips" title="Retour aux Clips" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10 aria-disabled:opacity-30"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z"/></svg></button>
       <form id="search-form" role="search" action="javascript:void(0)" class="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full bg-white/10 px-3">
         <i data-lucide="search" class="h-5 w-5 shrink-0"></i>
         <input id="q" type="search" placeholder="Titre, légende, #tag ou créateur" enterkeyhint="search" autocomplete="off" aria-label="Recherche" class="min-w-0 flex-1 bg-transparent text-sm text-white placeholder-white/70 outline-none">
@@ -335,9 +333,8 @@ body.has-hs-back #page:not([hidden]){padding-top:64px!important}
 #gdna-frame{position:fixed;inset:0;background:#fff;z-index:9998;display:none}
 #gdna-frame iframe{width:100%;height:100%;border:none}
 </style>
-<!-- Back and forward: outside every screen, above every video, sheet and overlay -->
-<button id="b-prev" aria-label="Précédent" class="nav-arrow flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/25 aria-disabled:opacity-30"><i data-lucide="chevron-left" class="h-4 w-4"></i></button>
-<button id="b-next" aria-label="Suivant" class="nav-arrow flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/25 aria-disabled:opacity-30"><i data-lucide="chevron-right" class="h-4 w-4"></i></button>
+<!-- Back, top right: outside every screen, above every video, sheet and overlay -->
+<button id="b-prev" aria-label="Retour" title="Retour" class="nav-arrow flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-400 text-black aria-disabled:opacity-30"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z"/></svg></button>
 <div id="gdna-frame"><iframe id="gdna-iframe" src=""></iframe></div>
 </body>
 </html>
