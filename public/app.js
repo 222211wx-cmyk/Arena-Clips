@@ -1098,6 +1098,7 @@
     openStudio();
   }
   function openStudio() {
+    toMyPage = false;
     var team = TEAM_PATH.test(PATHN()), club = clubSlug(PATHN());
     window.__studioTeam = team ? 'hassania' : club;
     window.__studioTags = team ? '#HUSA' : club ? '#' + club : hassaniaTag(PATHN());
@@ -1233,10 +1234,12 @@
   // Something shared from another app: pick "me" or a friend right here in Messages, one tap sends it.
   function sharePage(t) {
     if (!me) return authCta('Messages');
+    var video = (t.match(/https:\/\/cdn\.gdnaarena\.app\/\S+\.(?:mp4|mov|webm|m4v|mkv)(?=\s|$)/i) || [])[0];
     $('hdr').classList.add('no-search'); // picking a person: no clip search bar above the list
     var row = function (h, name, sub, av, img) { return '<button type="button" data-to="' + esc(h) + '" class="flex w-full items-center gap-3 rounded-xl bg-neutral-900 p-3 text-left disabled:opacity-40">' + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" class="h-11 w-11 shrink-0 rounded-full object-cover">' : '<span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-400 font-extrabold text-black">' + esc(initials(av || name)) + '</span>') + '<span class="min-w-0 flex-1 text-sm"><b class="block truncate">' + esc(name) + '</b><span class="block truncate text-neutral-400">' + esc(sub) + '</span></span></button>'; };
     setPage(pageHead('Envoyer à…', '<button id="sp-x" class="' + btn2 + ' !py-2">Annuler</button>') +
       '<div class="mb-3 max-h-24 overflow-y-auto whitespace-pre-wrap break-all rounded-xl bg-neutral-800 px-3 py-2 text-sm text-neutral-300">' + esc(t) + '</div>' +
+      (video ? '<div id="sp-page" class="mb-2">' + row('', 'Ma page', 'Publier la vidéo sur mon profil', me.name, me.avatar) + '</div>' : '') +
       '<div id="sp-me" class="mb-4">' + row(me.handle, 'Pour moi', 'Garder dans mes messages', me.name) + '</div>' +
       '<input id="sp-q" maxlength="80" autocomplete="off" autocapitalize="off" placeholder="Nom ou @pseudo" class="' + field + ' mb-3 w-full"><div id="sp-l" class="flex flex-col gap-2"></div>');
     var everyone = [], timer = 0, busy = false;
@@ -1253,6 +1256,7 @@
       bind(l);
     }
     bind($('sp-me'));
+    if (video) $('sp-page').firstChild.onclick = function () { publishOnMyPage(video, this); };
     $('sp-x').onclick = function () { dropShared(); render(); };
     // Enter sends to an exact @handle, the same as picking it in the list
     $('sp-q').onkeydown = function (e) { var h = e.target.value.trim().replace(/^@/, ''); if (e.key === 'Enter' && h) send(h); };
@@ -1263,6 +1267,20 @@
       timer = setTimeout(function () { api('GET', '/api/members?q=' + encodeURIComponent(q)).then(function (r) { if ($('sp-q') && $('sp-q').value.trim().replace(/^@/, '') === q) show(r.members.map(function (m) { m.friend = everyone.some(function (p) { return p.friend && p.handle === m.handle; }); return m; })); }).catch(function () { /* Enter still works */ }); }, 250);
     };
     api('GET', '/api/share-targets').then(function (r) { everyone = r.people; if ($('sp-q') && !$('sp-q').value) show(everyone); }).catch(function () { /* list unavailable: type the name */ });
+  }
+  // the shared video becomes a clip on my own profile: fetch it from our file host and open the studio with it
+  var toMyPage = false;
+  function publishOnMyPage(url, button) {
+    button.disabled = true; toast('Chargement…');
+    fetch(url).then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(function (blob) {
+      if (!button.isConnected) return;                    // left the picker meanwhile
+      button.disabled = false;
+      var name = url.split('/').pop();
+      try { name = decodeURIComponent(name); } catch (e) { /* keep as is */ }
+      openUpload(); toMyPage = true;
+      var dt = new DataTransfer(); dt.items.add(new File([blob], name.replace(/^\d{10,}-/, ''), { type: blob.type }));
+      $('up-file').files = dt.files; $('up-file').dispatchEvent(new Event('change'));
+    }).catch(function () { button.disabled = false; toast('Impossible de lire la vidéo partagée'); });
   }
   function messagesPage() {
     var shared = sharedText(); if (shared) return sharePage(shared);
@@ -1762,6 +1780,7 @@
     signIn: function () { return new Promise(function (ok, ko) { tokSet(''); me = null; askAuth('login-choice', ok, ko); }); },
     published: function (c) {
       addClips([c], true); feedI = 0;
+      if (toMyPage) { toMyPage = false; dropShared(); toast('Clip publié'); return nav('/profile', { replace: true }); }
       // published from Hassania: stay there, with the link to the new clip
       if (/^\/hassania-agadir/.test(PATHN()) || TEAM_PATH.test(PATHN()) || clubSlug(PATHN())) { justPublished = c.id; return nav(PATHN() + location.search, { replace: true }); }
       if (ov) nav('/', { replace: true });                 // the studio sheet was open: drop it and show the clip
