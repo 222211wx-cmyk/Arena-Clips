@@ -488,7 +488,7 @@ social.put('/clips/:id/like', needViewer, wrap(async (req, res) => { const c = a
 social.put('/clips/:id/save', needViewer, wrap(async (req, res) => { const c = await clipOr404(req, res); if (!c) return; res.json(await db.setSave(req.viewer.id, c.id, flag(req))); }));
 social.post('/clips/:id/share', wrap(async (req, res) => {
   const c = await clipOr404(req, res); if (!c) return;
-  const ch = ['link', 'native', 'file', 'message', 'whatsapp', 'facebook', 'messenger', 'telegram', 'x', 'threads', 'snapchat', 'linkedin', 'reddit', 'pinterest', 'viber', 'line', 'vk', 'weibo', 'email', 'sms', 'instagram', 'tiktok'].includes(req.body?.channel) ? req.body.channel : 'link';
+  const ch = ['link', 'native', 'file', 'message', 'gdna', 'whatsapp', 'facebook', 'messenger', 'telegram', 'x', 'threads', 'snapchat', 'linkedin', 'reddit', 'pinterest', 'viber', 'line', 'vk', 'weibo', 'email', 'sms', 'instagram', 'tiktok'].includes(req.body?.channel) ? req.body.channel : 'link';
   res.json(await db.addShare(req.viewer?.id, c.id, ch));
 }));
 social.get('/clips/:id/comments', wrap(async (req, res) => { const c = await clipOr404(req, res); if (!c) return; res.json({ comments: await db.listComments(c.id) }); }));
@@ -536,12 +536,14 @@ social.post('/messages', needViewer, wrap(async (req, res) => {
   const body = String(req.body?.body || '').trim().slice(0, 1000);
   if (!body) return res.status(400).json({ error: 'message vide' });
   { const m = await firstRefusal([body], { allowTrivial: true }); if (m) return res.status(422).json({ error: m, code: 'moderation' }); }
-  const to = await db.citizen(String(req.body?.to || ''), null);
+  const to = await db.citizen(String(req.body?.to || '').trim().toLowerCase(), null);
   if (!to) return res.status(404).json({ error: 'destinataire introuvable' });
   if (req.viewer.id === to.id) return res.status(400).json({ error: 'destinataire invalide' });
   if (!to.allow_messages) return res.status(403).json({ error: 'Ce créateur n’accepte pas les messages' });
   res.json(await db.sendMessage(req.viewer.id, to.id, clipId(req.body?.clip) ? req.body.clip : null, body));
 }));
+// Who to send to: members matching a name or @handle, who accept messages.
+social.get('/members', needViewer, wrap(async (req, res) => res.json({ members: await db.findMembers(req.viewer.id, String(req.query.q || '').slice(0, 80)) })));
 social.get('/messages', needViewer, wrap(async (req, res) => {
   const w = String(req.query.with || '').slice(0, 80);
   if (!w) return res.json({ conversations: await db.conversations(req.viewer.id) });

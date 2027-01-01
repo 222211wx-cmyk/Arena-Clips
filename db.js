@@ -726,6 +726,15 @@ export async function thread(userId, withHandle) {
      WHERE (m.from_id = $1 AND m.to_id = $2) OR (m.to_id = $1 AND m.from_id = $2) ORDER BY m.created_at DESC, m.id DESC LIMIT 100`, [userId, o.rows[0].id]);
   return { with: o.rows[0], messages: rows.reverse() };
 }
+export async function findMembers(viewerId, q) {
+  const needle = norm(q).trim().replace(/^@/, '').replace(/[\\%_]/g, '\\$&');
+  if (needle.length < 2) return [];
+  const { rows } = await pool.query(
+    `SELECT handle, display_name AS name FROM clips.users
+     WHERE id <> $1 AND allow_messages AND (clips.norm(handle) LIKE $2 OR clips.norm(display_name) LIKE $2)
+     ORDER BY handle LIMIT 8`, [viewerId, `%${needle}%`]);
+  return rows;
+}
 // One row per conversation: last message + unread count.
 export async function conversations(userId) {
   const { rows } = await pool.query(
