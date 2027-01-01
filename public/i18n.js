@@ -162,7 +162,7 @@
     ['Pour moi', 'For me', 'لي أنا', 'Untuk saya'],
     ['Garder dans mes messages', 'Keep in my messages', 'احتفظ به في رسائلي', 'Simpan di pesan saya'],
     ['Amis', 'Friends', 'الأصدقاء', 'Teman'],
-    ['Membres', 'Members', 'الأعضاء', 'Anggota'],
+    ['Utilisateurs', 'Users', 'المستخدمون', 'Pengguna'],
     ['Ma page', 'My page', 'صفحتي', 'Halaman saya'],
     ['Publier la vidéo sur mon profil', 'Publish the video on my profile', 'انشر الفيديو في صفحتي', 'Terbitkan video di profil saya'],
     ['Nom ou @pseudo', 'Name or @username', 'الاسم أو @المستخدم', 'Nama atau @pengguna'],

@@ -727,18 +727,27 @@ export async function thread(userId, withHandle) {
      WHERE (m.from_id = $1 AND m.to_id = $2) OR (m.to_id = $1 AND m.from_id = $2) ORDER BY m.created_at DESC, m.id DESC LIMIT 100`, [userId, o.rows[0].id]);
   return { with: o.rows[0], messages: rows.reverse() };
 }
-export async function findMembers(viewerId, q, browse) {
+export async function findMembers(viewerId, q) {
   const needle = norm(q).trim().replace(/^@/, '').replace(/[\\%_]/g, '\\$&');
-  // no search yet: a signed-in member browses real accounts (never guests), people they know first
-  if (needle.length < 2 && !browse) return [];
+  if (needle.length < 2) return [];
   const { rows } = await pool.query(
-    `SELECT u.handle, u.display_name AS name, u.avatar_key FROM clips.users u
-     WHERE u.id <> $1 AND u.allow_messages AND ($2::text IS NULL
-         AND (u.email IS NOT NULL OR u.gdna_id IS NOT NULL)
-         OR clips.norm(u.handle) LIKE $2 OR clips.norm(u.display_name) LIKE $2)
-     ORDER BY (SELECT max(m.created_at) FROM clips.messages m WHERE (m.from_id = $1 AND m.to_id = u.id) OR (m.to_id = $1 AND m.from_id = u.id)) DESC NULLS LAST,
-       EXISTS (SELECT 1 FROM clips.follows f WHERE f.status = 'accepted' AND ((f.follower_id = $1 AND f.followee_id = u.id) OR (f.followee_id = $1 AND f.follower_id = u.id))) DESC,
-       u.handle LIMIT $3`, [viewerId, needle.length < 2 ? null : `%${needle}%`, needle.length < 2 ? 100 : 8]);
+    `SELECT handle, display_name AS name, avatar_key FROM clips.users
+     WHERE id <> $1 AND allow_messages AND (clips.norm(handle) LIKE $2 OR clips.norm(display_name) LIKE $2)
+     ORDER BY handle LIMIT 8`, [viewerId, `%${needle}%`]);
+  return rows;
+}
+// The share screen's list: friends first (followed, followers, people written to), then the other members.
+// Guests and private profiles are only listed when already a friend.
+export async function shareTargets(viewerId) {
+  const { rows } = await pool.query(
+    `WITH f AS (
+       SELECT followee_id AS id FROM clips.follows WHERE follower_id = $1 AND status = 'accepted'
+       UNION SELECT follower_id FROM clips.follows WHERE followee_id = $1 AND status = 'accepted'
+       UNION SELECT CASE WHEN from_id = $1 THEN to_id ELSE from_id END FROM clips.messages WHERE from_id = $1 OR to_id = $1)
+     SELECT u.handle, u.display_name AS name, u.avatar_key, f.id IS NOT NULL AS friend
+     FROM clips.users u LEFT JOIN f ON f.id = u.id
+     WHERE u.id <> $1 AND u.allow_messages AND (f.id IS NOT NULL OR (u.guest_token IS NULL AND NOT u.private_profile))
+     ORDER BY friend DESC, lower(u.display_name), u.handle LIMIT 200`, [viewerId]);
   return rows;
 }
 // One row per conversation: last message + unread count.
