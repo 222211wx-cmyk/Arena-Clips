@@ -492,6 +492,12 @@
         return navigator.share({ files: [f], title: text, text: text + ' ' + url }).then(function () { rec('file'); });
       });
     };
+    // a public, downloadable clip goes to the chat as a playable video, not only as a link
+    var file = c && c.url && (!c.privacy || c.privacy === 'public') && c.allowDownload !== false ? new URL(c.url, location.origin).href : '';
+    try {
+      if (/^https:\/\/\S+\.(mp4|mov|webm|m4v)(\?\S*)?$/i.test(file) && !/X-Amz-/i.test(file)) sessionStorage.setItem('arena.shareVideo', JSON.stringify({ text: text + ' ' + url, video: file }));
+      else sessionStorage.removeItem('arena.shareVideo');
+    } catch (e) { /* private mode */ }
     if ($('sh-member')) $('sh-member').onclick = function () { sendToMember(c, url, text, rec); };
     if ($('sh-gdna')) $('sh-gdna').onclick = function () { sendToMember(c, url, text); rec('gdna'); };
     $('sh-members').onclick = function () { sendToMember(c, url, text, rec); };

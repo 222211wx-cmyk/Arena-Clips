@@ -82,6 +82,9 @@ export async function proxy(req, res, url = req.originalUrl) {
   // the new profile photo is also the one shown on our pages
   const avatar = req.method === 'POST' && path === '/api/citizen-profiles/me/media' && /[?&]kind=avatar(&|$)/.test(url);
   if (avatar) delete headers['accept-encoding'];
+  // pages opened under /z get our multi-send list for C&M (public/cm-forward.js): ask for them plain and whole
+  const page = req.method === 'GET' && /^\/z(\/|$)/.test(req.originalUrl) && /text\/html/.test(req.headers.accept || '');
+  if (page) for (const h of ['accept-encoding', 'if-none-match', 'if-modified-since', 'range']) delete headers[h];
   const out = (target.protocol === 'https:' ? https : http).request({ hostname: target.hostname, port: target.port, method: req.method, path: url, headers }, async (source) => {
     try {
       const head = responseHeaders(req, source);
@@ -92,6 +95,12 @@ export async function proxy(req, res, url = req.originalUrl) {
         const who = await gdnaIdentity(req);
         if (who) await db.linkGdna(who);
         return res.writeHead(source.statusCode, head).end(body);
+      }
+      if (page && source.statusCode === 200 && /text\/html/.test(head['content-type'] || '')) {
+        const chunks = []; for await (const c of source) chunks.push(c);
+        const html = Buffer.concat(chunks).toString().replace('</body>', () => '<script defer src="/cm-forward.js"></script></body>');
+        delete head['content-length']; delete head.etag; delete head['last-modified'];
+        return res.writeHead(200, head).end(html);
       }
       res.writeHead(source.statusCode, head);
       source.pipe(res);
@@ -134,7 +143,7 @@ export async function route(req, res, next) {
       // a full page load asked by a shared tab (e.g. to the sign-in screen) stays inside it
       return fromShell && req.method === 'GET' && PAGES.test(path) ? res.redirect(302, `/z${req.originalUrl}`) : next();
     }
-    if ((fromShell || from.startsWith('/assets/')) && path !== '/sw.js') return await proxy(req, res);
+    if ((fromShell || from.startsWith('/assets/')) && path !== '/sw.js' && path !== '/cm-forward.js') return await proxy(req, res);
     next();
   } catch (e) { next(e); }
 }
