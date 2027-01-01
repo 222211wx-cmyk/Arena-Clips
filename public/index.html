@@ -65,6 +65,9 @@
   .invisible{visibility:hidden}
   #phone.light{filter:invert(1) hue-rotate(180deg)}
   #phone.light video,#phone.light img{filter:invert(1) hue-rotate(180deg)}
+  /* while picking who receives, the floating SRV/STR/C&M bar must not sit on the send button */
+  body:has(#fw-send) #mini-bar { display: none !important; }
+  #modal:has(#fw-send) { padding-bottom: 0 !important; } /* the send bar is the bottom edge: no rows showing under it */
   /* Arena-Clips UI polish: contrast + glass controls (CSS only, no logic changes) */
   :root{--ac-gold:#facc15;--ac-glass:rgba(15,15,15,.45);--ac-glass-border:rgba(255,255,255,.14)}
   .rail-btn svg,#b-tools svg{filter:drop-shadow(0 2px 6px rgba(0,0,0,.85))}
