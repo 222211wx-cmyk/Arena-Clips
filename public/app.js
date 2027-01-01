@@ -1233,12 +1233,13 @@
   // Something shared from another app: pick "me" or a friend right here in Messages, one tap sends it.
   function sharePage(t) {
     if (!me) return authCta('Messages');
-    var row = function (h, name, sub, av) { return '<button type="button" data-to="' + esc(h) + '" class="flex w-full items-center gap-3 rounded-xl bg-neutral-900 p-3 text-left disabled:opacity-40"><span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-400 font-extrabold text-black">' + esc(initials(av || name)) + '</span><span class="min-w-0 flex-1 text-sm"><b class="block truncate">' + esc(name) + '</b><span class="block truncate text-neutral-400">' + esc(sub) + '</span></span></button>'; };
+    $('hdr').classList.add('no-search'); // picking a person: no clip search bar above the list
+    var row = function (h, name, sub, av, img) { return '<button type="button" data-to="' + esc(h) + '" class="flex w-full items-center gap-3 rounded-xl bg-neutral-900 p-3 text-left disabled:opacity-40">' + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" class="h-11 w-11 shrink-0 rounded-full object-cover">' : '<span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-400 font-extrabold text-black">' + esc(initials(av || name)) + '</span>') + '<span class="min-w-0 flex-1 text-sm"><b class="block truncate">' + esc(name) + '</b><span class="block truncate text-neutral-400">' + esc(sub) + '</span></span></button>'; };
     setPage(pageHead('Envoyer à…', '<button id="sp-x" class="' + btn2 + ' !py-2">Annuler</button>') +
       '<div class="mb-3 max-h-24 overflow-y-auto whitespace-pre-wrap break-all rounded-xl bg-neutral-800 px-3 py-2 text-sm text-neutral-300">' + esc(t) + '</div>' +
       '<div id="sp-me" class="mb-4">' + row(me.handle, 'Pour moi', 'Garder dans mes messages', me.name) + '</div>' +
-      '<h3 class="mb-2 text-sm font-extrabold">Amis</h3><input id="sp-q" maxlength="80" autocomplete="off" autocapitalize="off" placeholder="Nom ou @pseudo" class="' + field + ' mb-2 w-full"><div id="sp-l" class="flex flex-col gap-2"></div>');
-    var recent = [], timer = 0, busy = false;
+      '<input id="sp-q" maxlength="80" autocomplete="off" autocapitalize="off" placeholder="Nom ou @pseudo" class="' + field + ' mb-3 w-full"><div id="sp-l" class="flex flex-col gap-2"></div>');
+    var everyone = [], timer = 0, busy = false;
     function send(h) {
       if (busy) return; busy = true;
       api('POST', '/api/messages', { to: h, body: t }).then(function () { dropShared(); toast('Envoyé ✓'); nav('/messages/' + encodeURIComponent(h), { replace: true }); }).catch(function (e) { busy = false; fail(e); });
@@ -1246,7 +1247,9 @@
     function bind(el) { el.querySelectorAll('[data-to]').forEach(function (b) { b.onclick = function () { send(b.dataset.to); }; }); }
     function show(people) {
       var l = $('sp-l'); if (!l) return;
-      l.innerHTML = people.filter(function (m) { return m.handle !== me.handle; }).map(function (m) { return row(m.handle, m.name, '@' + m.handle); }).join('');
+      var group = function (title, list) { return list.length ? '<h3 class="text-sm font-extrabold">' + title + '</h3>' + list.map(function (m) { return row(m.handle, m.name, '@' + m.handle, null, m.avatar); }).join('') : ''; };
+      var others = people.filter(function (m) { return m.handle !== me.handle; });
+      l.innerHTML = group('Amis', others.filter(function (m) { return m.friend; })) + group('Utilisateurs', others.filter(function (m) { return !m.friend; }));
       bind(l);
     }
     bind($('sp-me'));
@@ -1256,10 +1259,10 @@
     $('sp-q').oninput = function () {
       clearTimeout(timer);
       var q = $('sp-q').value.trim().replace(/^@/, '');
-      if (q.length < 2) return show(recent);
-      timer = setTimeout(function () { api('GET', '/api/members?q=' + encodeURIComponent(q)).then(function (r) { if ($('sp-q') && $('sp-q').value.trim().replace(/^@/, '') === q) show(r.members); }).catch(function () { /* Enter still works */ }); }, 250);
+      if (q.length < 2) return show(everyone);
+      timer = setTimeout(function () { api('GET', '/api/members?q=' + encodeURIComponent(q)).then(function (r) { if ($('sp-q') && $('sp-q').value.trim().replace(/^@/, '') === q) show(r.members.map(function (m) { m.friend = everyone.some(function (p) { return p.friend && p.handle === m.handle; }); return m; })); }).catch(function () { /* Enter still works */ }); }, 250);
     };
-    api('GET', '/api/messages').then(function (r) { recent = r.conversations; if ($('sp-q') && !$('sp-q').value) show(recent); }).catch(function () { /* no conversations yet: type the name */ });
+    api('GET', '/api/share-targets').then(function (r) { everyone = r.people; if ($('sp-q') && !$('sp-q').value) show(everyone); }).catch(function () { /* list unavailable: type the name */ });
   }
   function messagesPage() {
     var shared = sharedText(); if (shared) return sharePage(shared);
@@ -1667,6 +1670,7 @@
     var feedRoute = p === '/';
     document.querySelectorAll('.tab').forEach(function (t) { t.classList.toggle('active', t.dataset.tab === tabOf(p)); });
     $('hdr').classList.toggle('bare', feedRoute || viewer);
+    $('hdr').classList.remove('no-search');
     $('l-rail').hidden = !(feedRoute || viewer);
     updateBar();
   }
