@@ -547,8 +547,10 @@ social.post('/messages', needViewer, wrap(async (req, res) => {
   { const m = await firstRefusal([body], { allowTrivial: true }); if (m) return res.status(422).json({ error: m, code: 'moderation' }); }
   const to = await db.citizen(String(req.body?.to || '').trim().toLowerCase(), null);
   if (!to) return res.status(404).json({ error: 'destinataire introuvable' });
-  if (req.viewer.id === to.id) return res.status(400).json({ error: 'destinataire invalide' });
-  if (!to.allow_messages) return res.status(403).json({ error: 'Ce créateur n’accepte pas les messages' });
+  // writing to yourself ("Pour moi") keeps a link or note; signed-in accounts only
+  const self = req.viewer.id === to.id;
+  if (self && !req.user) return res.status(400).json({ error: 'destinataire invalide' });
+  if (!self && !to.allow_messages) return res.status(403).json({ error: 'Ce créateur n’accepte pas les messages' });
   res.json(await db.sendMessage(req.viewer.id, to.id, clipId(req.body?.clip) ? req.body.clip : null, body));
 }));
 // Who to send to: members matching a name or @handle, who accept messages.
