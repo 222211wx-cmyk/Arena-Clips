@@ -422,182 +422,21 @@
     api('PUT', '/api/clips/' + encodeURIComponent(c.id) + '/favorite', { on: !was }).catch(function (e) { vw.favorited = was; if (cur() === c) paint(); fail(e); });
   });
 
-  /* share sheet: link to every network, the video file itself, or a download; each recorded in the database */
-  var NETWORKS = [ // [channel, name, href(url, text)]; Instagram and TikTok have no share address, so the link is copied first
-    ['whatsapp', 'WhatsApp', function (u, t) { return 'https://wa.me/?text=' + t + '%20' + u; }],
-    ['facebook', 'Facebook', function (u) { return 'https://www.facebook.com/sharer/sharer.php?u=' + u; }],
-    ['messenger', 'Messenger', function (u) { return 'fb-messenger://share?link=' + u; }],
-    ['telegram', 'Telegram', function (u, t) { return 'https://t.me/share/url?url=' + u + '&text=' + t; }],
-    ['x', 'X (Twitter)', function (u, t) { return 'https://twitter.com/intent/tweet?url=' + u + '&text=' + t; }],
-    ['threads', 'Threads', function (u, t) { return 'https://www.threads.net/intent/post?text=' + t + '%20' + u; }],
-    ['snapchat', 'Snapchat', function (u) { return 'https://www.snapchat.com/scan?attachmentUrl=' + u; }],
-    ['linkedin', 'LinkedIn', function (u) { return 'https://www.linkedin.com/sharing/share-offsite/?url=' + u; }],
-    ['reddit', 'Reddit', function (u, t) { return 'https://www.reddit.com/submit?url=' + u + '&title=' + t; }],
-    ['pinterest', 'Pinterest', function (u, t) { return 'https://pinterest.com/pin/create/button/?url=' + u + '&description=' + t; }],
-    ['viber', 'Viber', function (u, t) { return 'viber://forward?text=' + t + '%20' + u; }],
-    ['line', 'LINE', function (u) { return 'https://social-plugins.line.me/lineit/share?url=' + u; }],
-    ['vk', 'VK', function (u, t) { return 'https://vk.com/share.php?url=' + u + '&title=' + t; }],
-    ['weibo', 'Weibo', function (u, t) { return 'https://service.weibo.com/share/share.php?url=' + u + '&title=' + t; }],
-    ['email', 'Email', function (u, t) { return 'mailto:?subject=' + t + '&body=' + t + '%20' + u; }],
-    ['sms', 'SMS', function (u, t) { return 'sms:?&body=' + t + '%20' + u; }],
-    ['instagram', 'Instagram', function () { return 'https://www.instagram.com/'; }],
-    ['tiktok', 'TikTok', function () { return 'https://www.tiktok.com/'; }],
-  ];
+  /* Share has one destination: the shared C&M, with the link waiting there until a contact is picked. */
   $('r-share').onclick = function () {
     var c = cur(); if (c) openShare(c);
   };
-  /* ---- "Envoyer à…": pick one or several people, one button sends. Members and chats are the shared C&M (GDNA Arena). ---- */
-  function cm(method, path, body) {
-    return fetch('/z/api/' + path, { method: method, credentials: 'include', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw Object.assign(new Error(j.error || 'Envoi impossible'), { status: r.status }); return j; }); });
-  }
-  var pickRow = 'flex w-full shrink-0 items-center gap-3 rounded-xl px-2 py-2 text-left';
-  var pickerHtml = function () {
-    return '<input id="fw-q" type="search" placeholder="Rechercher un membre…" class="' + field + ' mb-2 w-full">' +
-      '<div id="fw-list" class="flex flex-col gap-1"></div>' +
-      '<div class="sticky bottom-0 -mx-1 border-t border-neutral-800 bg-neutral-900 px-1 py-2"><p id="fw-err" role="alert" class="mb-1 text-xs text-red-400" hidden></p>' +
-      '<div class="flex items-center gap-2"><input id="fw-note" placeholder="Ajouter un message…" class="' + field + '">' +
-      '<button type="button" id="fw-send" aria-label="Envoyer" disabled class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gold text-xl font-black text-black disabled:opacity-40">➤</button></div>' +
-      '<p id="fw-who" class="mt-1 truncate text-xs text-neutral-400"></p></div>';
-  };
-  // o = { body: text to send, video: playable file address or '', done: after every recipient got it }
-  function picker(o) {
-    var list = $('fw-list'), sendBtn = $('fw-send'), chosen = new Map(), members = [], seq = 0, busy = false, timer;
-    var self = { key: 'me', name: 'Pour moi', sub: 'Garder dans mes messages', self: true };
-    function draw() {
-      var q = $('fw-q').value.trim().toLowerCase();
-      var rows = (q && 'pour moi'.indexOf(q) < 0 ? [] : [self]).concat(members);
-      list.innerHTML = rows.map(function (p) {
-        var on = chosen.has(p.key);
-        return '<button type="button" role="checkbox" aria-checked="' + on + '" data-k="' + esc(p.key) + '" class="' + pickRow + (on ? ' bg-neutral-800' : '') + '">' +
-          '<span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-400 font-extrabold text-black">' + esc(initials(p.self ? me.name : p.name)) + '</span>' +
-          '<span class="min-w-0 flex-1 text-sm"><b class="block truncate">' + esc(p.name) + '</b>' + (p.sub ? '<span class="block truncate text-neutral-400">' + esc(p.sub) + '</span>' : '') + '</span>' +
-          '<span aria-hidden="true" class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-sm font-black ' + (on ? 'border-amber-400 bg-amber-400 text-black' : 'border-neutral-600') + '">' + (on ? '✓' : '') + '</span></button>';
-      }).join('');
-      list.querySelectorAll('[data-k]').forEach(function (b) {
-        b.onclick = function () {
-          var k = b.dataset.k;
-          if (chosen.has(k)) chosen.delete(k); else chosen.set(k, rows.filter(function (p) { return p.key === k; })[0]);
-          $('fw-err').hidden = true; draw();
-        };
-      });
-      sendBtn.disabled = busy || !chosen.size;
-      $('fw-who').textContent = Array.from(chosen.values()).map(function (p) { return p.name; }).join(', ');
-    }
-    function search() {
-      var mine = ++seq, q = $('fw-q').value.trim();
-      cm('GET', 'citizens?limit=50&search=' + encodeURIComponent(q)).then(function (j) {
-        if (mine !== seq || !list.isConnected) return;
-        members = (j.citizens || []).filter(function (c) { return c.username !== me.name && c.username !== me.handle; }).map(function (c) { return { key: 'u:' + c.username, name: c.username }; });
-        draw();
-      }).catch(function () {
-        if (mine !== seq || !list.isConnected) return;
-        // not signed in to C&M yet: opening it signs in, with the text still waiting
-        list.insertAdjacentHTML('beforeend', '<button type="button" id="fw-open" class="' + btn2 + ' mt-2">Ouvrir C&amp;M pour choisir un membre</button>');
-        $('fw-open').onclick = function () { closeOverlay(); openMessages(o.body); };
-      });
-    }
-    function sendOne(p, note) {
-      if (p.self) return api('POST', '/api/messages', { to: me.handle, body: [o.body, o.video, note].filter(function (x, i, all) { return x && (i !== 1 || all[0].indexOf(x) < 0); }).join('\n') });
-      return cm('POST', 'messages/rooms', { type: 'direct', targetUsername: p.name }).then(function (j) {
-        var path = 'messages/rooms/' + j.room.id + '/send';
-        return cm('POST', path, o.video ? { content: o.body, type: 'video', videoUrl: o.video } : { content: o.body, type: 'text' })
-          .then(function () { if (note) return cm('POST', path, { content: note, type: 'text' }); });
-      });
-    }
-    sendBtn.onclick = function () {
-      if (busy || !chosen.size) return;
-      busy = true; draw();
-      var note = $('fw-note').value.trim(), error = '';
-      Array.from(chosen.values()).reduce(function (chain, p) {
-        return chain.then(function () { return sendOne(p, note).then(function () { chosen.delete(p.key); }, function (e) { error = p.name + ' : ' + e.message; }); });
-      }, Promise.resolve()).then(function () {
-        busy = false;
-        // whoever did not get it stays selected, so one more press retries only them
-        if (error) { $('fw-err').textContent = error; $('fw-err').hidden = false; return draw(); }
-        toast('Envoyé ✓'); o.done();
-      });
-    };
-    $('fw-q').oninput = function () { clearTimeout(timer); timer = setTimeout(search, 250); draw(); };
-    draw(); search();
-  }
-
   // c = a clip, or null to share the Hassania page itself
   function openShare(c) {
     var url = location.origin + (c ? '/c/' + encodeURIComponent(c.id) : '/hassania'), text = c ? label(c) : 'حسنية أكادير - Hassania Agadir';
-    var mine = !!(c && me && c.author && c.author.handle === me.handle);
-    var chip = 'shrink-0 whitespace-nowrap ' + btn2 + ' text-center';
-    openModal(head('Envoyer à…') + '<div id="sh-row" class="mb-3 flex gap-2 overflow-x-auto pb-1">' +
-      // this site first (its members, listed below), then GDNA Arena's chats on this same domain, then the world
-      '<button type="button" id="sh-members" class="' + chip + '" data-notr>Arena-Clips</button>' +
-      (GDNA ? '<button type="button" id="sh-gdna" class="' + chip + '" data-notr>GDNA Arena</button>' : '') +
-      '<button id="sh-copy" class="' + chip + '">Copier le lien</button>' +
-      NETWORKS.map(function (n) {
-        var href = n[2](encodeURIComponent(url), encodeURIComponent(text));
-        if (n[0] === 'messenger' && !/Android|iPhone|iPad/i.test(navigator.userAgent)) href = 'https://www.messenger.com/';
-        return '<a data-net="' + n[0] + '"' + (/^https:/.test(href) ? ' target="_blank" rel="noopener"' : '') + ' href="' + esc(href) + '" class="' + chip + '">' + n[1] + '</a>';
-      }).join('') +
-      (c && navigator.canShare ? '<button id="sh-file" class="' + chip + '">Envoyer la vidéo</button>' : '') +
-      (c ? '<button id="sh-dl" class="' + chip + '">Télécharger la vidéo</button>' : '') +
-      (navigator.share ? '<button id="sh-native" class="' + chip + '">Envoyer le lien…</button>' : '') +
-      (mine ? '<button id="sh-team" class="' + chip + '">' + (c.team === 'hassania' ? 'Retirer de la page Hassania' : 'Ajouter à la page Hassania') + '</button>' : '') +
-      '</div>' +
-      (c && c.privacy && c.privacy !== 'public' ? '<div class="mb-2 text-center text-xs text-amber-300">Ce clip n’est pas public : seules les personnes autorisées pourront l’ouvrir.</div>' : '') +
-      '<div class="mb-2 truncate rounded-xl bg-neutral-800 px-3 py-2 text-xs text-neutral-400" id="sh-url">' + esc(url) + '</div>' +
-      (me ? pickerHtml() : '<button id="sh-member" class="' + btn + ' w-full">Envoyer à un membre</button>'));
-    function rec(channel) { if (!c) return; return api('POST', '/api/clips/' + encodeURIComponent(c.id) + '/share', { channel: channel }).then(function (r) { c.shares = r.count; if (cur() === c) paint(); }).catch(function () { /* count refreshes on next load */ }); }
-    // the clip as a File; the server refuses when the owner has turned downloads off
-    function videoFile() {
-      return fetch('/api/clips/' + encodeURIComponent(c.id) + '/download').then(function (r) {
-        if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || 'Vidéo indisponible'); });
-        return r.blob();
-      }).then(function (blob) {
-        return new File([blob], (c.title || 'clip').replace(/[^\w\-]+/g, '_') + '.mp4', { type: blob.type || 'video/mp4' });
-      });
-    }
-    function withFile(id, run) {
-      var b = $(id), name = b.textContent; b.textContent = 'Préparation de la vidéo…'; b.disabled = true;
-      videoFile().then(run).catch(function (e) { if (e && e.name !== 'AbortError') toast(e.message || 'Envoi impossible'); })
-        .then(function () { b.textContent = name; b.disabled = false; });
-    }
-    $('sh-copy').onclick = function () { copyText(url).then(function () { $('sh-copy').textContent = 'Lien copié ✓'; rec('link'); }); };
-    if ($('sh-native')) $('sh-native').onclick = function () { navigator.share({ title: text, url: url }).then(function () { rec('native'); }).catch(function () { /* cancelled */ }); };
-    if ($('sh-file')) $('sh-file').onclick = function () {
-      withFile('sh-file', function (f) {
-        if (!navigator.canShare({ files: [f] })) throw new Error('Votre téléphone ne peut pas envoyer ce fichier');
-        return navigator.share({ files: [f], title: text, text: text + ' ' + url }).then(function () { rec('file'); });
-      });
-    };
-    if ($('sh-member')) $('sh-member').onclick = function () { sendToMember(c, url, text, rec); };
-    // the file itself only for a public clip whose owner allows downloads; otherwise the link, which checks access
-    var file = c && c.url && (!c.privacy || c.privacy === 'public') && c.allowDownload !== false ? new URL(c.url, location.origin).href : '';
-    if (me) picker({ body: text + ' ' + url, video: /^https:\/\/\S+\.(mp4|mov|webm|m4v)(\?\S*)?$/i.test(file) && !/X-Amz-/i.test(file) ? file : '', done: function () { rec('message'); closeOverlay(); } });
-    if ($('sh-gdna')) $('sh-gdna').onclick = function () { sendToMember(c, url, text); rec('gdna'); };
-    $('sh-members').onclick = function () {
-      if (!me) return sendToMember(c, url, text, rec);
-      $('fw-q').scrollIntoView({ block: 'start', behavior: 'smooth' }); $('fw-q').focus({ preventScroll: true });
-    };
-    if ($('sh-team')) $('sh-team').onclick = function () {
-      var on = c.team !== 'hassania';
-      api('PATCH', '/api/clips/' + encodeURIComponent(c.id) + '/team', { on: on }).then(function (r) { c.team = r.team; closeOverlay(); toast(on ? 'Ajouté à la page Hassania' : 'Retiré de la page Hassania'); if (TEAM_PATH.test(PATHN())) render(); }).catch(fail);
-    };
-    if ($('sh-dl')) $('sh-dl').onclick = function () {
-      withFile('sh-dl', function (f) {
-        var a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click();
-        setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000); rec('file');
-      });
-    };
-    modal.querySelectorAll('[data-net]').forEach(function (a) {
-      a.onclick = function () { var n = a.dataset.net; if (n === 'instagram' || n === 'tiktok' || (n === 'messenger' && a.protocol === 'https:')) copyText(url); rec(n); };
-    });
+    // keepalive: the count is still recorded although the page is being left
+    if (c) fetch('/api/clips/' + encodeURIComponent(c.id) + '/share', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'message' }) }).catch(function () { /* count only */ });
+    // drop an open sheet in place: history.back() would race the navigation to C&M
+    if (ov) { dropOv(); history.replaceState({ i: depth() }, '', location.href); }
+    openMessages(text + ' ' + url);
   }
   // Sending to a friend happens in the shared C&M (GDNA Arena's chats), with the text waiting to be sent.
   function openMessages(text) { openFrame('/messages?text=' + encodeURIComponent(text)); }
-  function sendToMember(c, url, text, rec) {
-    if (rec) rec('message');
-    closeOverlay();
-    openMessages(url ? text + ' ' + url : text);
-  }
   // message text with links to this site made clickable (other addresses stay plain text); our own videos,
   // sounds and photos are shown playable instead of as an address
   var OWN_HOSTS = /^https:\/\/(cdn\.gdnaarena\.app|pub-cc5e4e02b9e1497ea4c772ac67d3f45f\.r2\.dev)\//;
@@ -979,7 +818,7 @@
       tbtn('tb-a-ai', '🤖', 'Sync AI / Robot', 'Optionnel, désactivé par défaut') +
       tgroup('4 · Vidéo actuelle') +
       tbtn('tb-save', '🔖', 'Enregistrer', none || (c.viewer && c.viewer.saved ? 'Déjà enregistré : toucher pour retirer' : 'Garder dans vos enregistrés'), !c) +
-      tbtn('tb-share', '🔗', 'Partager', none || 'Lien, SMS, WhatsApp, partage externe', !c) +
+      tbtn('tb-share', '🔗', 'Partager', none || 'Envoyer dans C&M', !c) +
       tbtn('tb-copy', '📋', 'Copier le lien', none || 'Copier le lien du clip', !c) +
       tbtn('tb-pin', '📌', pinned ? 'Désépingler' : 'Épingler', none || (pinned ? 'Retirer des épinglés de cet appareil' : 'Garder en haut de vos épinglés'), !c) +
       tbtn('tb-pins', '📍', 'Clips épinglés (' + np + ')', 'Sur cet appareil') +
@@ -1310,19 +1149,20 @@
   /* ---- messages ---- */
   function sharedText() { try { return sessionStorage.getItem(SHARE_KEY) || ''; } catch (e) { return ''; } }
   function dropShared() { try { sessionStorage.removeItem(SHARE_KEY); } catch (e) { /* private mode */ } }
-  // Something shared from another app: pick "me" or a friend right here in Messages, one tap sends it.
+  // Something shared from another app: a link goes straight to C&M; a video can also be published on my page.
   function sharePage(t) {
     if (!me) return authCta('Messages');
     var video = (t.match(/https:\/\/cdn\.gdnaarena\.app\/\S+\.(?:mp4|mov|webm|m4v|mkv)(?=\s|$)/i) || [])[0];
-    $('hdr').classList.add('no-search'); // picking a person: no clip search bar above the list
-    var row = function (name, sub, av) { return '<button type="button" class="' + pickRow + ' bg-neutral-900"><span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-400 font-extrabold text-black">' + esc(initials(av)) + '</span><span class="min-w-0 flex-1 text-sm"><b class="block truncate">' + esc(name) + '</b><span class="block truncate text-neutral-400">' + esc(sub) + '</span></span></button>'; };
+    $('hdr').classList.add('no-search');
+    var row = function (id, name, sub) { return '<button type="button" id="' + id + '" class="mb-2 flex w-full flex-col rounded-xl bg-neutral-900 px-4 py-3 text-left text-sm"><b>' + esc(name) + '</b><span class="text-neutral-400">' + esc(sub) + '</span></button>'; };
     setPage(pageHead('Envoyer à…', '<button id="sp-x" class="' + btn2 + ' !py-2">Annuler</button>') +
       '<div class="mb-3 max-h-24 overflow-y-auto whitespace-pre-wrap break-all rounded-xl bg-neutral-800 px-3 py-2 text-sm text-neutral-300">' + esc(t) + '</div>' +
-      (video ? '<div id="sp-page" class="mb-2">' + row('Ma page', 'Publier la vidéo sur mon profil', me.name) + '</div>' : '') +
-      pickerHtml());
-    picker({ body: t, video: video || '', done: function () { dropShared(); render(); } });
-    if (video) $('sp-page').firstChild.onclick = function () { publishOnMyPage(video, this); };
+      (video ? row('sp-page', 'Ma page', 'Publier la vidéo sur mon profil') : '') +
+      row('sp-cm', 'C&M', 'Choisir un contact'));
+    $('sp-cm').onclick = function () { openMessages(t); };
+    if (video) $('sp-page').onclick = function () { publishOnMyPage(video, this); };
     $('sp-x').onclick = function () { dropShared(); render(); };
+    if (!video) openMessages(t);
   }
   // the shared video becomes a clip on my own profile: fetch it from our file host and open the studio with it
   var toMyPage = false;
@@ -1914,6 +1754,12 @@
       row('📤', 'Partager', needClip(function () { close(); $('r-share').onclick(); }));
       row('🔗', 'Copier Lien', needClip(function () { copyText(location.origin + '/c/' + encodeURIComponent(cur().id)).then(function () { toast('Lien copié'); }); }));
       row('📝', 'Modifier', function () { viaToolbox('tb-desc', 'Réservé au propriétaire du clip'); });
+      row('⚽', 'Page Hassania : ajouter / retirer', needClip(function () {
+        var c = cur(); close();
+        if (!isMine(c)) return toast('Réservé au propriétaire du clip');
+        var on = c.team !== 'hassania';
+        api('PATCH', '/api/clips/' + encodeURIComponent(c.id) + '/team', { on: on }).then(function (r) { c.team = r.team; toast(on ? 'Ajouté à la page Hassania' : 'Retiré de la page Hassania'); if (TEAM_PATH.test(PATHN())) render(); }).catch(fail);
+      }));
       row('🗑️', 'Supprimer', function () { viaToolbox('tb-del', 'Suppression réservée au propriétaire du clip'); }, true);
 
       title('PLATEFORME');
@@ -1981,5 +1827,6 @@ function openFrame(url){
   if (window.__arena.linkShared(function () { openFrame(url); }, /^\/messages/.test(url))) return;
   try { sessionStorage.setItem('origin_site', 'zenith'); sessionStorage.setItem('origin_return', location.pathname + location.search); } catch (e) { /* private mode */ }
   document.cookie = 'origin_site=zenith; path=/; SameSite=Lax';
+  if (url.indexOf('/messages?text=') === 0) try { sessionStorage.removeItem('arena.shareText'); } catch (e) { /* private mode */ }
   location.assign('/z' + url + (url.indexOf('?') < 0 ? '?' : '&') + 'origin_site=zenith');
 }
