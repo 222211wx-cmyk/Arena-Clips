@@ -1708,6 +1708,11 @@
   window.__arena = {
     toast: toast, refreshMe: refreshMe, needLogin: needLogin, esc: esc, api: api,
     openUpload: openUpload, closeOverlay: closeOverlay, me: function () { return me; },
+    linkShared: function (then) {
+      if (!me || me.shared_account) return false;
+      ArenaAuth.open({ view: 'login-email', email: me.email, notice: 'Saisissez votre mot de passe une seule fois pour activer C&M, SRV et STR.', source: source(), onDone: function (r) { signedIn(r).then(function () { render(); then(); }); } });
+      return true;
+    },
     signIn: function () { return new Promise(function (ok, ko) { tokSet(''); me = null; askAuth('login-choice', ok, ko); }); },
     published: function (c) {
       addClips([c], true); feedI = 0;
@@ -1848,6 +1853,8 @@ function showTab(tab){
 // SRV / STR / C&M open on this same domain (/z/…, served through our server); their back button returns to this page.
 function openFrame(url){
   if (!(document.querySelector('meta[name="arena-gdna"]') || {}).content) return window.__arena.toast('Indisponible pour le moment');
+  // an account from before the two sites were joined asks for its password once, instead of GDNA's sign-up screen
+  if (window.__arena.linkShared(function () { openFrame(url); })) return;
   try { sessionStorage.setItem('origin_site', 'zenith'); sessionStorage.setItem('origin_return', location.pathname + location.search); } catch (e) { /* private mode */ }
   document.cookie = 'origin_site=zenith; path=/; SameSite=Lax';
   location.assign('/z' + url + '?origin_site=zenith');

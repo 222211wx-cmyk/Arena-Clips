@@ -164,6 +164,7 @@
     ['Clé incorrecte.', 'Wrong key.', 'المفتاح غير صحيح.', 'Kunci salah.'],
     ['↩ Page Hassania', '↩ Hassania page', '↩ صفحة الحسنية', '↩ Halaman Hassania'],
     ['Retour à la page Hassania', 'Back to the Hassania page', 'العودة إلى صفحة الحسنية', 'Kembali ke halaman Hassania'],
+    ['Saisissez votre mot de passe une seule fois pour activer C&M, SRV et STR.', 'Enter your password once to turn on C&M, SRV and STR.', 'أدخل كلمة السر مرة واحدة لتفعيل C&M وSRV وSTR.', 'Masukkan kata sandi sekali saja untuk mengaktifkan C&M, SRV, dan STR.'],
   ].forEach(function (r) {
     D[r[0]] = C.map(function (c) { return c === 'ar' || c === 'ary' ? r[2] : c === 'id' ? r[3] : r[1]; });
   });

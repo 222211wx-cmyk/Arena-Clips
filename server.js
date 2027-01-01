@@ -299,6 +299,14 @@ const secure = (req) => req.secure || req.headers['x-forwarded-proto'] === 'http
 const setSid = (req, res, token) => { res.locals.sid = token; res.cookie(SID, token, { maxAge: 365 * 864e5, httpOnly: true, sameSite: secure(req) ? 'none' : 'lax', secure: secure(req), path: '/' }); };
 const presentUser = async (u) => u && ({ id: u.id, handle: u.handle, name: u.display_name, email: u.email, bio: u.bio, city: u.city, link: u.link, avatar: u.avatar_key ? await mediaUrl(u.avatar_key) : null, shared_account: !!u.gdna_id, settings: { notifications: u.notifications, private_profile: u.private_profile, allow_messages: u.allow_messages, language: u.language, prefs: u.prefs || {} } });
 app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+// Signed in through x-sid only (the browser lost the cookie): give the cookie back, so a full page load such as C&M knows who this is.
+app.use('/api', async (req, res, next) => {
+  try {
+    const token = req.headers['x-sid'];
+    if (dbConfigured && token && !/(?:^|;\s*)sid=/.test(req.headers.cookie || '') && sidOf(req) === token && (await db.userBySession(token))) setSid(req, res, token);
+  } catch { /* the request itself reports a database problem */ }
+  next();
+});
 app.use('/api', wrapMw(async (req) => {
   req.user = dbConfigured ? await db.userBySession(sidOf(req)) : null;
   // a stale token kept by the browser must not hide a fresh cookie (automatic sign-in only sets the cookie)

@@ -25,7 +25,7 @@
   /* o: { view, source, resetToken, onDone(result), onClose() } */
   function open(o) {
     close();
-    var view = o.view || 'login-choice', resetToken = o.resetToken || '', challenge = null, channels = [], sent = false, keep = {};
+    var view = o.view || 'login-choice', resetToken = o.resetToken || '', challenge = null, channels = [], sent = false, keep = { 'auth-email': o.email || '' };
     el = document.createElement('div');
     el.id = 'auth'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Connexion');
     el.style.cssText = 'position:fixed;inset:0;z-index:10050;background:#000;overflow-y:auto';
@@ -98,7 +98,7 @@
       };
       if (window.lucide) window.lucide.createIcons();
     }
-    paint();
+    paint(o.notice);
   }
   window.ArenaAuth = { open: open, close: close, isOpen: isOpen };
 })();
