@@ -713,7 +713,8 @@ export async function followers(userId) {
 export async function setFollowUser(userId, targetId, on) { return setFollow(userId, targetId, on); }
 export async function sendMessage(fromId, toId, clipId, body) {
   const { rows } = await pool.query(
-    'INSERT INTO clips.messages (from_id, to_id, clip_id, body) VALUES ($1,$2,$3,$4) RETURNING id, body, created_at', [fromId, toId, clipId || null, body]);
+    // a note to yourself is born read: it must not raise the unread badge
+    'INSERT INTO clips.messages (from_id, to_id, clip_id, body, read_at) VALUES ($1,$2,$3,$4, CASE WHEN $1::uuid = $2::uuid THEN now() END) RETURNING id, body, created_at', [fromId, toId, clipId || null, body]);
   return rows[0];
 }
 // Thread with one person (marks their messages read), oldest first.

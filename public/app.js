@@ -529,7 +529,9 @@
   }
   // message text with links to this site made clickable (other addresses stay plain text)
   function linked(t) {
-    return esc(t).replace(/https?:\/\/[^\s<&]+/g, function (u) { return u.indexOf(location.origin + '/') === 0 ? '<a href="' + u + '" class="underline">' + u + '</a>' : u; });
+    return esc(t).replace(/https?:\/\/[^\s<&]+/g, function (u) { if (u.indexOf(location.origin + '/') === 0) return '<a href="' + u + '" class="underline">' + u + '</a>';
+      // our own file host (QaisyPro TITAN uploads)
+      return u.indexOf('https://cdn.gdnaarena.app/') === 0 ? '<a href="' + u + '" target="_blank" rel="noopener" class="underline">' + u + '</a>' : u; });
   }
 
   /* comments */
@@ -1226,11 +1228,45 @@
   }
 
   /* ---- messages ---- */
+  function sharedText() { try { return sessionStorage.getItem(SHARE_KEY) || ''; } catch (e) { return ''; } }
+  function dropShared() { try { sessionStorage.removeItem(SHARE_KEY); } catch (e) { /* private mode */ } }
+  // Something shared from another app: pick "me" or a friend right here in Messages, one tap sends it.
+  function sharePage(t) {
+    if (!me) return authCta('Messages');
+    var row = function (h, name, sub, av) { return '<button type="button" data-to="' + esc(h) + '" class="flex w-full items-center gap-3 rounded-xl bg-neutral-900 p-3 text-left disabled:opacity-40"><span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-400 font-extrabold text-black">' + esc(initials(av || name)) + '</span><span class="min-w-0 flex-1 text-sm"><b class="block truncate">' + esc(name) + '</b><span class="block truncate text-neutral-400">' + esc(sub) + '</span></span></button>'; };
+    setPage(pageHead('Envoyer à…', '<button id="sp-x" class="' + btn2 + ' !py-2">Annuler</button>') +
+      '<div class="mb-3 max-h-24 overflow-y-auto whitespace-pre-wrap break-all rounded-xl bg-neutral-800 px-3 py-2 text-sm text-neutral-300">' + esc(t) + '</div>' +
+      '<div id="sp-me" class="mb-4">' + row(me.handle, 'Pour moi', 'Garder dans mes messages', me.name) + '</div>' +
+      '<h3 class="mb-2 text-sm font-extrabold">Amis</h3><input id="sp-q" maxlength="80" autocomplete="off" autocapitalize="off" placeholder="Nom ou @pseudo" class="' + field + ' mb-2 w-full"><div id="sp-l" class="flex flex-col gap-2"></div>');
+    var recent = [], timer = 0, busy = false;
+    function send(h) {
+      if (busy) return; busy = true;
+      api('POST', '/api/messages', { to: h, body: t }).then(function () { dropShared(); toast('Envoyé ✓'); nav('/messages/' + encodeURIComponent(h), { replace: true }); }).catch(function (e) { busy = false; fail(e); });
+    }
+    function bind(el) { el.querySelectorAll('[data-to]').forEach(function (b) { b.onclick = function () { send(b.dataset.to); }; }); }
+    function show(people) {
+      var l = $('sp-l'); if (!l) return;
+      l.innerHTML = people.filter(function (m) { return m.handle !== me.handle; }).map(function (m) { return row(m.handle, m.name, '@' + m.handle); }).join('');
+      bind(l);
+    }
+    bind($('sp-me'));
+    $('sp-x').onclick = function () { dropShared(); render(); };
+    // Enter sends to an exact @handle, the same as picking it in the list
+    $('sp-q').onkeydown = function (e) { var h = e.target.value.trim().replace(/^@/, ''); if (e.key === 'Enter' && h) send(h); };
+    $('sp-q').oninput = function () {
+      clearTimeout(timer);
+      var q = $('sp-q').value.trim().replace(/^@/, '');
+      if (q.length < 2) return show(recent);
+      timer = setTimeout(function () { api('GET', '/api/members?q=' + encodeURIComponent(q)).then(function (r) { if ($('sp-q') && $('sp-q').value.trim().replace(/^@/, '') === q) show(r.members); }).catch(function () { /* Enter still works */ }); }, 250);
+    };
+    api('GET', '/api/messages').then(function (r) { recent = r.conversations; if ($('sp-q') && !$('sp-q').value) show(recent); }).catch(function () { /* no conversations yet: type the name */ });
+  }
   function messagesPage() {
+    var shared = sharedText(); if (shared) return sharePage(shared);
     setPage(pageHead('Messages') + msg('Chargement…'));
     api('GET', '/api/messages').then(function (r) {
       var cs = r.conversations;
-      setPage(pageHead('Messages') + contactsBtn() + (cs.length ? cs.map(function (m) { return '<button data-h="' + esc(m.handle) + '" class="mb-2 flex w-full items-center gap-3 rounded-xl bg-neutral-900 p-3 text-left"><span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-400 font-extrabold text-black">' + esc(initials(m.name)) + '</span><span class="min-w-0 flex-1 text-sm"><span class="flex justify-between"><b class="truncate">' + esc(m.name) + '</b><span class="text-xs text-neutral-400">' + ago(m.created_at) + '</span></span><span class="block truncate text-neutral-300">' + (m.mine ? 'Vous : ' : '') + esc(m.body) + '</span></span>' + (m.unread ? '<span class="rounded-full bg-red-500 px-2 text-xs font-bold">' + m.unread + '</span>' : '') + '</button>'; }).join('') : msg('Aucun message. Ouvrez un clip puis utilisez Message pour écrire à un créateur.')));
+      setPage(pageHead('Messages') + contactsBtn() + (cs.length ? cs.map(function (m) { return '<button data-h="' + esc(m.handle) + '" class="mb-2 flex w-full items-center gap-3 rounded-xl bg-neutral-900 p-3 text-left"><span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-400 font-extrabold text-black">' + esc(initials(m.name)) + '</span><span class="min-w-0 flex-1 text-sm"><span class="flex justify-between"><b class="truncate">' + esc(me && m.handle === me.handle ? 'Pour moi' : m.name) + '</b><span class="text-xs text-neutral-400">' + ago(m.created_at) + '</span></span><span class="block truncate text-neutral-300">' + (m.mine ? 'Vous : ' : '') + esc(m.body) + '</span></span>' + (m.unread ? '<span class="rounded-full bg-red-500 px-2 text-xs font-bold">' + m.unread + '</span>' : '') + '</button>'; }).join('') : msg('Aucun message. Ouvrez un clip puis utilisez Message pour écrire à un créateur.')));
       bindContacts();
       page.querySelectorAll('[data-h]').forEach(function (b) { b.onclick = function () { nav('/messages/' + encodeURIComponent(b.dataset.h)); }; });
     }).catch(fail);
@@ -1823,21 +1859,17 @@
     var q = new URLSearchParams(location.search), t = q.get('share_text');
     if (!t) return;
     try { sessionStorage.setItem(SHARE_KEY, t); } catch (e) { return; }
-    q.delete('share_text'); history.replaceState(null, '', location.pathname + (String(q) ? '?' + q : ''));
+    // straight to Messages: the feed is never shown for a shared link
+    history.replaceState(null, '', '/messages');
+    page.hidden = false; v.pause(); setChrome('/messages'); setPage(pageHead('Messages') + msg('Chargement…'));
   })();
-  function sendSharedText() {
-    var t = ''; try { t = sessionStorage.getItem(SHARE_KEY) || ''; } catch (e) { /* private mode */ }
-    if (!t) return;
-    if (!me) return askAuth('login-choice', sendSharedText);
-    try { sessionStorage.removeItem(SHARE_KEY); } catch (e) { /* private mode */ }
-    sendToMember(null, '', t);
-  }
   booted = refreshMe().then(function () {
     if (pullSession()) return new Promise(function () {});
     return loadFeed().then(function () {
       ready = true; render(); icons();
       if (/[?&]shared=1/.test(location.search)) { history.replaceState(null, '', location.pathname); openUpload(); }
-      sendSharedText();
+      // a shared link still waiting (e.g. after the GDNA sign-in round trip) needs an account
+      if (!me && sharedText() && PATHN() === '/messages') needLogin();
       // opening the site signed out shows sign-in first; ✕ still lets a guest watch
       if (!me && location.pathname === '/' && !ArenaAuth.isOpen()) needLogin();
     });
