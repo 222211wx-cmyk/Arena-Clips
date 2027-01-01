@@ -121,7 +121,7 @@
   }
   function refreshMe() {
     // only an explicit 401 means signed out: a network blip or a 5xx keeps the session (the user is never asked to log in again for that)
-    return api('GET', '/api/me').then(function (r) { me = r.user; pendApply(); unread = r.unread || 0; badge(); paintEq(); syncPrefs(); }).catch(function (e) { if (e && e.auth) me = null; });
+    return api('GET', '/api/me').then(function (r) { me = r.user; pendApply(); countUnread(); badge(); paintEq(); syncPrefs(); }).catch(function (e) { if (e && e.auth) me = null; });
   }
   // offline-first profile edits: saved on the device at once, synced to the server in the background
   var PEND = 'arena.pendingProfile';
@@ -137,6 +137,11 @@
   }
   window.addEventListener('online', pendSync); setInterval(pendSync, 20000);
   function badge() { var b = $('msg-badge'), n = me && me.settings.notifications ? unread : 0; b.hidden = !n; b.textContent = n > 99 ? '99+' : n; }
+  // the badge counts C&M's unread messages
+  function countUnread() {
+    if (!me || !me.shared_account || !GDNA) { unread = 0; return; }
+    fetch('/z/api/messages/unread-count', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (r) { unread = r.count || 0; badge(); }).catch(function () { /* next round */ });
+  }
   setInterval(function () { if (me && !document.hidden) refreshMe(); }, 30000);
 
   /* ================= feed data ================= */
@@ -503,37 +508,12 @@
       a.onclick = function () { var n = a.dataset.net; if (n === 'instagram' || n === 'tiktok' || (n === 'messenger' && a.protocol === 'https:')) copyText(url); rec(n); };
     });
   }
-  // Inside the app: a private message. The server refuses when the member does not accept messages.
+  // Inside the app: the shared C&M, where the person picks the chat.
   function sendToMember(c, url, text, rec) {
-    var content = url ? text + ' ' + url : text;
-    openModal(head('Envoyer à un membre') + '<div class="mb-3 max-h-24 overflow-y-auto whitespace-pre-wrap break-all rounded-xl bg-neutral-800 px-3 py-2 text-sm text-neutral-300">' + esc(content) + '</div><form id="sm" class="mb-3 flex gap-2" action="javascript:void(0)"><input id="sm-h" maxlength="80" autocomplete="off" autocapitalize="off" placeholder="@pseudo" class="' + field + '"><button class="' + btn + '">Envoyer</button></form><div id="sm-l" class="flex max-h-[45vh] flex-col gap-2 overflow-y-auto"></div>');
-    function send(h) {
-      h = h.trim().replace(/^@/, ''); if (!h) return;
-      api('POST', '/api/messages', { to: h, clip: c ? c.id : null, body: content }).then(function () { if (rec) rec('message'); closeOverlay(); toast('Envoyé à @' + h); }).catch(fail);
-    }
-    $('sm').onsubmit = function (e) { e.preventDefault(); send($('sm-h').value); };
-    var recent = [], timer = 0;
-    function show(people) {
-      var list = $('sm-l'); if (!list) return;
-      list.innerHTML = people.map(function (m) { return '<button type="button" data-to="' + esc(m.handle) + '" class="' + btn2 + ' text-left">' + esc(m.name) + ' <span class="font-normal text-neutral-400">@' + esc(m.handle) + '</span></button>'; }).join('');
-      list.querySelectorAll('[data-to]').forEach(function (b) { b.onclick = function () { send(b.dataset.to); }; });
-    }
-    // typing a name finds the member, so nobody has to know the exact @handle
-    $('sm-h').oninput = function () {
-      clearTimeout(timer);
-      var q = $('sm-h').value.trim().replace(/^@/, '');
-      if (q.length < 2) return show(recent);
-      timer = setTimeout(function () { api('GET', '/api/members?q=' + encodeURIComponent(q)).then(function (r) { if ($('sm-h') && $('sm-h').value.trim().replace(/^@/, '') === q) show(r.members); }).catch(function () { /* the exact @handle still works */ }); }, 250);
-    };
-    api('GET', '/api/messages').then(function (r) { recent = r.conversations; if ($('sm-h') && !$('sm-h').value) show(recent); }).catch(function () { /* no conversations yet: type the name */ });
+    if (rec) rec('message');
+    closeOverlay();
+    openMessages(url ? text + ' ' + url : text);
   }
-  // message text with links to this site made clickable (other addresses stay plain text)
-  function linked(t) {
-    return esc(t).replace(/https?:\/\/[^\s<&]+/g, function (u) { if (u.indexOf(location.origin + '/') === 0) return '<a href="' + u + '" class="underline">' + u + '</a>';
-      // our own file host (QaisyPro TITAN uploads)
-      return u.indexOf('https://cdn.gdnaarena.app/') === 0 ? '<a href="' + u + '" target="_blank" rel="noopener" class="underline">' + u + '</a>' : u; });
-  }
-
   /* comments */
   $('r-comment').onclick = function () {
     var c = cur(); if (!c) return;
@@ -567,17 +547,7 @@
   };
 
   /* Message */
-  function bubble(m) { return '<div class="' + (m.mine ? 'self-end bg-amber-400 text-black' : 'self-start bg-neutral-800') + ' max-w-[85%] break-words rounded-2xl px-3 py-2">' + linked(m.body) + '</div>'; }
-  $('t-msg').onclick = (function () {
-    var c = cur(); if (!c) return; var h = c.author.handle;
-    openModal(head('Message · ' + esc(c.author.name)) + '<div id="mg-list" class="mb-3 flex max-h-[40vh] flex-col gap-2 overflow-y-auto text-sm"><div class="text-neutral-400">Chargement…</div></div><form id="mg" class="flex gap-2" action="javascript:void(0)"><input id="mg-b" maxlength="1000" autocomplete="off" placeholder="Écrire à @' + esc(h) + '…" class="' + field + '"><button class="' + btn + '">Envoyer</button></form>');
-    var list = $('mg-list');
-    api('GET', '/api/messages?with=' + encodeURIComponent(h)).then(function (r) { list.innerHTML = r.messages.length ? r.messages.map(bubble).join('') : '<div class="text-neutral-400">Aucun message. Écrivez le premier.</div>'; list.scrollTop = list.scrollHeight; refreshMe(); }).catch(function (e) { list.textContent = e.message; });
-    $('mg').onsubmit = function (e) {
-      e.preventDefault(); var b = $('mg-b').value.trim(); if (!b) return;
-      api('POST', '/api/messages', { to: h, clip: c.id, body: b }).then(function (r) { if (!list.querySelector('div.rounded-2xl')) list.innerHTML = ''; list.insertAdjacentHTML('beforeend', bubble({ mine: true, body: r.body })); list.scrollTop = list.scrollHeight; $('mg-b').value = ''; }).catch(fail);
-    };
-  });
+  $('t-msg').onclick = function () { openMessages(); };
 
   /* Ask AI: Envoyer + Copier */
   $('t-ai').onclick = function () {
@@ -1196,38 +1166,6 @@
     draw();
   }
 
-  /* ---- link phone contacts (Contact Picker API) ---- */
-  var CK = 'linkedContacts';
-  function contactsBtn() {
-    var n = 0; try { n = JSON.parse(localStorage.getItem(CK) || '[]').length; } catch (e) {}
-    return '<button id="ct-link" class="' + btn2 + ' mb-3 w-full">ربط جهات اتصال الهاتف' + (n ? ' · ' + n : '') + '</button><div id="ct-msg" role="status" class="mb-2 text-xs text-neutral-400"></div>' + inviteBox();
-  }
-  /* searchable list of linked contacts (kept inside the app: no WhatsApp / Messenger / SMS links) */
-  function contactRows(q) {
-    var list = []; try { list = JSON.parse(localStorage.getItem(CK) || '[]'); } catch (e) {}
-    q = (q || '').toLowerCase();
-    var f = list.filter(function (c) { return (c.name || '').toLowerCase().indexOf(q) > -1 || c.tel.join(' ').indexOf(q) > -1; });
-    return f.length ? f.slice(0, 200).map(function (c) { return '<div class="mb-1 rounded-xl bg-neutral-900 p-3 text-sm"><b>' + esc(c.name || '—') + '</b><br><small class="text-neutral-400">' + esc(c.tel[0]) + ' · ✅</small></div>'; }).join('') : '<p class="p-3 text-sm text-neutral-500">لا يوجد كونطاكت مربوط.</p>';
-  }
-  function inviteBox() {
-    return '<input id="ct-q" placeholder="🔍 بحث في الكونطاكت" class="mb-2 w-full rounded-xl border border-neutral-700 bg-neutral-900 p-3 text-sm text-white"><div id="ct-list">' + contactRows('') + '</div>';
-  }
-  function bindContacts() {
-    var b = $('ct-link'); if (!b) return;
-    var q = $('ct-q'); if (q) q.oninput = function () { $('ct-list').innerHTML = contactRows(q.value); };
-    b.onclick = function () {
-      var out = $('ct-msg');
-      if (!(navigator.contacts && navigator.contacts.select)) { out.textContent = 'Les contacts de l’appareil ne sont pas pris en charge par ce navigateur (Chrome Android requis).'; return; }
-      b.disabled = true;
-      navigator.contacts.select(['name', 'tel'], { multiple: true }).then(function (picked) {
-        var list = picked.map(function (c) { return { name: (c.name && c.name[0]) || '', tel: (c.tel || []).slice(0, 5) }; }).filter(function (c) { return c.tel.length; });
-        if (!list.length) return;
-        localStorage.setItem(CK, JSON.stringify(list));
-        return api('POST', '/api/contacts/activate', { contacts: list }).then(function (r) { out.textContent = 'Contacts liés : ' + r.saved; b.textContent = 'ربط جهات اتصال الهاتف · ' + list.length; $('ct-list').innerHTML = contactRows(q ? q.value : ''); });
-      }).catch(function (e) { if (!e || e.name !== 'AbortError') out.textContent = (e && e.message) || 'Impossible de lier les contacts'; }).then(function () { b.disabled = false; });
-    };
-  }
-
   /* ---- messages ---- */
   function sharedText() { try { return sessionStorage.getItem(SHARE_KEY) || ''; } catch (e) { return ''; } }
   function dropShared() { try { sessionStorage.removeItem(SHARE_KEY); } catch (e) { /* private mode */ } }
@@ -1235,38 +1173,21 @@
   function sharePage(t) {
     if (!me) return authCta('Messages');
     var video = (t.match(/https:\/\/cdn\.gdnaarena\.app\/\S+\.(?:mp4|mov|webm|m4v|mkv)(?=\s|$)/i) || [])[0];
+    // only a video can also go on my page; anything else goes straight to C&M
+    if (!video) {
+      setPage(pageHead('Messages') + '<button id="cm-open" class="' + btn + ' w-full">Ouvrir C&M</button>');
+      $('cm-open').onclick = function () { openMessages(t, true); };
+      dropShared(); return openMessages(t, true);
+    }
     $('hdr').classList.add('no-search'); // picking a person: no clip search bar above the list
-    var row = function (h, name, sub, av, img) { return '<button type="button" data-to="' + esc(h) + '" class="flex w-full items-center gap-3 rounded-xl bg-neutral-900 p-3 text-left disabled:opacity-40">' + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" class="h-11 w-11 shrink-0 rounded-full object-cover">' : '<span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-400 font-extrabold text-black">' + esc(initials(av || name)) + '</span>') + '<span class="min-w-0 flex-1 text-sm"><b class="block truncate">' + esc(name) + '</b><span class="block truncate text-neutral-400">' + esc(sub) + '</span></span></button>'; };
+    var row = function (id, name, sub, av, img) { return '<button type="button" id="' + id + '" class="mb-2 flex w-full items-center gap-3 rounded-xl bg-neutral-900 p-3 text-left disabled:opacity-40">' + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" class="h-11 w-11 shrink-0 rounded-full object-cover">' : '<span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-400 font-extrabold text-black">' + esc(initials(av || name)) + '</span>') + '<span class="min-w-0 flex-1 text-sm"><b class="block truncate">' + esc(name) + '</b><span class="block truncate text-neutral-400">' + esc(sub) + '</span></span></button>'; };
     setPage(pageHead('Envoyer à…', '<button id="sp-x" class="' + btn2 + ' !py-2">Annuler</button>') +
       '<div class="mb-3 max-h-24 overflow-y-auto whitespace-pre-wrap break-all rounded-xl bg-neutral-800 px-3 py-2 text-sm text-neutral-300">' + esc(t) + '</div>' +
-      (video ? '<div id="sp-page" class="mb-2">' + row('', 'Ma page', 'Publier la vidéo sur mon profil', me.name, me.avatar) + '</div>' : '') +
-      '<div id="sp-me" class="mb-4">' + row(me.handle, 'Pour moi', 'Garder dans mes messages', me.name) + '</div>' +
-      '<input id="sp-q" maxlength="80" autocomplete="off" autocapitalize="off" placeholder="Nom ou @pseudo" class="' + field + ' mb-3 w-full"><div id="sp-l" class="flex flex-col gap-2"></div>');
-    var everyone = [], timer = 0, busy = false;
-    function send(h) {
-      if (busy) return; busy = true;
-      api('POST', '/api/messages', { to: h, body: t }).then(function () { dropShared(); toast('Envoyé ✓'); nav('/messages/' + encodeURIComponent(h), { replace: true }); }).catch(function (e) { busy = false; fail(e); });
-    }
-    function bind(el) { el.querySelectorAll('[data-to]').forEach(function (b) { b.onclick = function () { send(b.dataset.to); }; }); }
-    function show(people) {
-      var l = $('sp-l'); if (!l) return;
-      var group = function (title, list) { return list.length ? '<h3 class="text-sm font-extrabold">' + title + '</h3>' + list.map(function (m) { return row(m.handle, m.name, '@' + m.handle, null, m.avatar); }).join('') : ''; };
-      var others = people.filter(function (m) { return m.handle !== me.handle; });
-      l.innerHTML = group('Amis', others.filter(function (m) { return m.friend; })) + group('Utilisateurs', others.filter(function (m) { return !m.friend; }));
-      bind(l);
-    }
-    bind($('sp-me'));
-    if (video) $('sp-page').firstChild.onclick = function () { publishOnMyPage(video, this); };
+      row('sp-page', 'Ma page', 'Publier la vidéo sur mon profil', me.name, me.avatar) +
+      row('sp-cm', 'C&M', 'Envoyer à un ami', 'C M'));
+    $('sp-page').onclick = function () { publishOnMyPage(video, this); };
+    $('sp-cm').onclick = function () { dropShared(); openMessages(t); };
     $('sp-x').onclick = function () { dropShared(); render(); };
-    // Enter sends to an exact @handle, the same as picking it in the list
-    $('sp-q').onkeydown = function (e) { var h = e.target.value.trim().replace(/^@/, ''); if (e.key === 'Enter' && h) send(h); };
-    $('sp-q').oninput = function () {
-      clearTimeout(timer);
-      var q = $('sp-q').value.trim().replace(/^@/, '');
-      if (q.length < 2) return show(everyone);
-      timer = setTimeout(function () { api('GET', '/api/members?q=' + encodeURIComponent(q)).then(function (r) { if ($('sp-q') && $('sp-q').value.trim().replace(/^@/, '') === q) show(r.members.map(function (m) { m.friend = everyone.some(function (p) { return p.friend && p.handle === m.handle; }); return m; })); }).catch(function () { /* Enter still works */ }); }, 250);
-    };
-    api('GET', '/api/share-targets').then(function (r) { everyone = r.people; if ($('sp-q') && !$('sp-q').value) show(everyone); }).catch(function () { /* list unavailable: type the name */ });
   }
   // the shared video becomes a clip on my own profile: fetch it from our file host and open the studio with it
   var toMyPage = false;
@@ -1282,23 +1203,16 @@
       $('up-file').files = dt.files; $('up-file').dispatchEvent(new Event('change'));
     }).catch(function () { button.disabled = false; toast('Impossible de lire la vidéo partagée'); });
   }
+  // One inbox and one friends list for both sites: GDNA Arena's C&M, shown on this domain.
+  // `replace` for the /messages address itself, so its back button does not bounce into C&M again.
+  function openMessages(text, replace) {
+    openFrame('/messages' + (text ? '?text=' + encodeURIComponent(text) : ''), replace);
+  }
   function messagesPage() {
     var shared = sharedText(); if (shared) return sharePage(shared);
-    setPage(pageHead('Messages') + msg('Chargement…'));
-    api('GET', '/api/messages').then(function (r) {
-      var cs = r.conversations;
-      setPage(pageHead('Messages') + contactsBtn() + (cs.length ? cs.map(function (m) { return '<button data-h="' + esc(m.handle) + '" class="mb-2 flex w-full items-center gap-3 rounded-xl bg-neutral-900 p-3 text-left"><span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-400 font-extrabold text-black">' + esc(initials(m.name)) + '</span><span class="min-w-0 flex-1 text-sm"><span class="flex justify-between"><b class="truncate">' + esc(me && m.handle === me.handle ? 'Pour moi' : m.name) + '</b><span class="text-xs text-neutral-400">' + ago(m.created_at) + '</span></span><span class="block truncate text-neutral-300">' + (m.mine ? 'Vous : ' : '') + esc(m.body) + '</span></span>' + (m.unread ? '<span class="rounded-full bg-red-500 px-2 text-xs font-bold">' + m.unread + '</span>' : '') + '</button>'; }).join('') : msg('Aucun message. Ouvrez un clip puis utilisez Message pour écrire à un créateur.')));
-      bindContacts();
-      page.querySelectorAll('[data-h]').forEach(function (b) { b.onclick = function () { nav('/messages/' + encodeURIComponent(b.dataset.h)); }; });
-    }).catch(fail);
-  }
-  function threadPage(h) {
-    setPage(pageHead('Conversation') + msg('Chargement…'));
-    api('GET', '/api/messages?with=' + encodeURIComponent(h)).then(function (r) {
-      setPage(pageHead(esc(r.with.name) + ' <span class="text-sm font-normal text-neutral-400">@' + esc(r.with.handle) + '</span>') + '<div id="th" class="mb-3 flex flex-col gap-2 text-sm">' + (r.messages.length ? r.messages.map(bubble).join('') : msg('Aucun message. Écrivez le premier.')) + '</div><form id="th-f" class="sticky bottom-0 flex gap-2 bg-neutral-950 pt-2" action="javascript:void(0)"><input id="th-b" maxlength="1000" autocomplete="off" placeholder="Votre message…" class="' + field + '"><button class="' + btn + '">Envoyer</button></form>');
-      page.scrollTop = page.scrollHeight; refreshMe();
-      $('th-f').onsubmit = function (e) { e.preventDefault(); var b = $('th-b').value.trim(); if (!b) return; api('POST', '/api/messages', { to: h, body: b }).then(function (m) { var t = $('th'); if (!t.querySelector('.rounded-2xl')) t.innerHTML = ''; t.insertAdjacentHTML('beforeend', bubble({ mine: true, body: m.body })); $('th-b').value = ''; page.scrollTop = page.scrollHeight; }).catch(fail); };
-    }).catch(function (e) { setPage(pageHead('Conversation') + msg(esc(e.message))); });
+    setPage(pageHead('Messages') + '<button id="cm-open" class="' + btn + ' w-full">Ouvrir C&M</button>');
+    $('cm-open').onclick = function () { openMessages('', true); };
+    openMessages('', true);
   }
 
   /* ---- profile (me / others): header, edit, gallery [Photos | Vidéos | Clips] ---- */
@@ -1376,7 +1290,7 @@
         var fol = u.following_by_me, req = u.requested, fb = $('p-follow');
         var pf = function () { fb.textContent = fol ? 'Abonné ✓' : req ? 'Demandé' : 'Suivre'; }; pf();
         fb.onclick = guard(function () { var on = !(fol || req); api('PUT', '/api/users/' + encodeURIComponent(u.handle) + '/follow', { on: on }).then(function (r) { fol = on && r.status !== 'pending'; req = on && r.status === 'pending'; $('p-fol').textContent = r.followers; setFollowEverywhere(u.handle, on, r.status); pf(); }).catch(fail); });
-        $('p-msg').onclick = (function () { if (!u.allowMessages) return toast('Ce créateur n’accepte pas les messages'); nav('/messages/' + encodeURIComponent(u.handle)); });
+        $('p-msg').onclick = (function () { if (!u.allowMessages) return toast('Ce créateur n’accepte pas les messages'); openMessages(); });
       }
       function tab(t) {
         page.querySelectorAll('.tabbtn').forEach(function (b) { var on = b.dataset.t === t; b.className = 'tabbtn flex-1 rounded-full border px-2 py-2 text-xs font-bold ' + (on ? 'border-amber-400 bg-amber-400 text-black' : 'border-neutral-700 text-neutral-300'); });
@@ -1724,7 +1638,7 @@
     else if (p === '/clips') clipsPage();
     else if (clubSlug(p)) clubPage(clubSlug(p));
     else if (p === '/messages') messagesPage();
-    else if ((m = /^\/messages\/([^/]+)$/.exec(p))) threadPage(decodeURIComponent(m[1]));
+    else if ((m = /^\/messages\/([^/]+)$/.exec(p))) messagesPage();
     else if (p === '/profile' || p === '/profil') profilePage();
     else if ((m = /^\/u\/([^/]+)$/.exec(p))) profilePage(decodeURIComponent(m[1]));
     else if (p === '/settings') settingsPage();
@@ -1758,6 +1672,7 @@
       var g = t.dataset.tab;
       if (g === 'home') return nav('/');
       if (g === 'search') { nav('/search' + (qEl.value.trim() ? '?q=' + encodeURIComponent(qEl.value.trim()) : '')); qEl.focus(); return; }
+      if (g === 'messages' && !sharedText()) return openMessages();
       nav(g === 'profile' ? '/profile' : '/' + g);
     };
   });
@@ -1914,12 +1829,12 @@ function showTab(tab){
 
 
 // SRV / STR / C&M open on this same domain (/z/…, served through our server); their back button returns to this page.
-function openFrame(url){
+function openFrame(url, replace){
   if (!(document.querySelector('meta[name="arena-gdna"]') || {}).content) return window.__arena.toast('Indisponible pour le moment');
   // an account from before the two sites were joined asks for its password once, instead of GDNA's sign-up screen
   // C&M needs an account: our own sign-in sheet, once, then straight to the messages
-  if (window.__arena.linkShared(function () { openFrame(url); }, /^\/messages/.test(url))) return;
-  try { sessionStorage.setItem('origin_site', 'zenith'); sessionStorage.setItem('origin_return', location.pathname + location.search); } catch (e) { /* private mode */ }
+  if (window.__arena.linkShared(function () { openFrame(url, replace); }, /^\/messages/.test(url))) return;
+  try { sessionStorage.setItem('origin_site', 'zenith'); sessionStorage.setItem('origin_return', /^\/messages/.test(location.pathname) ? '/' : location.pathname + location.search); } catch (e) { /* private mode */ }
   document.cookie = 'origin_site=zenith; path=/; SameSite=Lax';
-  location.assign('/z' + url + '?origin_site=zenith');
+  location[replace ? 'replace' : 'assign']('/z' + url + (url.indexOf('?') < 0 ? '?' : '&') + 'origin_site=zenith');
 }
